@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Umbra
+GenericName=Terminal
+Comment=Terminals on this computer and your other devices
+Exec=umbra
+Icon=com.masonkimball.Umbra
+Terminal=false
+Categories=System;TerminalEmulator;GTK;
+Keywords=shell;ssh;command;prompt;files;
+StartupNotify=true

@@ -1,0 +1,134 @@
+import Foundation
+
+/// Where Umbra keeps its settings. UMBRA_HOME moves it, for tests.
+public enum Folder {
+    public static var home: String { NSHomeDirectory() }
+
+    public static var data: URL {
+        let environment = ProcessInfo.processInfo.environment
+        if let path = environment["UMBRA_HOME"], path.hasPrefix("/") { return URL(fileURLWithPath: path) }
+        #if os(macOS)
+        return URL(fileURLWithPath: home + "/Library/Application Support/Umbra")
+        #else
+        let config = environment["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? home + "/.config"
+        return URL(fileURLWithPath: config + "/umbra")
+        #endif
+    }
+
+    /// Only you can open it: it holds the way in for AIs.
+    public static func prepare() throws {
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: data.path)
+    }
+}
+
+public struct SavedHost: Codable, Hashable, Identifiable, Sendable {
+    public var id = UUID().uuidString
+    public var name: String
+    /// A host name, address or name from your SSH settings.
+    public var address: String
+    public var user = ""
+    public var port: Int?
+    /// Run once signed in, such as `tmux attach`.
+    public var command = ""
+
+    public init(name: String, address: String, user: String = "", port: Int? = nil, command: String = "") {
+        self.name = name
+        self.address = address
+        self.user = user
+        self.port = port
+        self.command = command
+    }
+}
+
+public struct Snippet: Codable, Hashable, Identifiable, Sendable {
+    public var id = UUID().uuidString
+    public var name: String
+    public var command: String
+    /// Whether to press Return as well.
+    public var runs = false
+
+    public init(name: String, command: String, runs: Bool = false) {
+        self.name = name
+        self.command = command
+        self.runs = runs
+    }
+}
+
+/// The icons to choose from. Each is a picture in Resources/icons, drawn by scripts/icons.swift.
+public enum AppIcon: String, Codable, CaseIterable, Sendable {
+    case earthshine, night, slim, block, blood, glow, dawn, daylight, teal
+    public var name: String {
+        switch self {
+        case .earthshine: "Earthshine"; case .night: "Night"; case .slim: "Slim"; case .block: "Block Cursor"; case .blood: "Blood Moon"
+        case .glow: "Glow"; case .dawn: "Dawn"; case .daylight: "Daylight"; case .teal: "Teal"
+        }
+    }
+}
+
+public struct Preferences: Codable, Equatable, Sendable {
+    public enum Appearance: String, Codable, CaseIterable, Sendable { case system, dark, light }
+    public var appearance = Appearance.system
+    public var darkTheme = "Umbra"
+    public var lightTheme = "Corona"
+    public private(set) var layout = Layout.umbra
+    public var icon = AppIcon.earthshine
+    public var fontName = ""
+    public var fontSize = 13.0
+    public var restoresTabs = true
+    public var showsSidebar = true
+
+    public init() {}
+
+    /// Settings from an older or newer Umbra keep what's understood.
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, _ other: T) -> T { (try? box.decodeIfPresent(T.self, forKey: key)) ?? other }
+        appearance = value(.appearance, appearance)
+        darkTheme = value(.darkTheme, darkTheme)
+        lightTheme = value(.lightTheme, lightTheme)
+        layout = value(.layout, layout)
+        icon = value(.icon, icon)
+        fontName = value(.fontName, fontName)
+        fontSize = min(40, max(6, value(.fontSize, fontSize)))
+        restoresTabs = value(.restoresTabs, restoresTabs)
+        showsSidebar = value(.showsSidebar, showsSidebar)
+    }
+
+    /// Its own themes come with it, unless you had picked others.
+    public mutating func use(_ new: Layout) {
+        if darkTheme == layout.themes.dark { darkTheme = new.themes.dark }
+        if lightTheme == layout.themes.light { lightTheme = new.themes.light }
+        layout = new
+    }
+
+    /// What picking it would look like.
+    public func preview(_ layout: Layout, isDark: Bool) -> Theme { var one = self; one.use(layout); return one.theme(systemIsDark: isDark) }
+
+    public func theme(systemIsDark: Bool) -> Theme {
+        let dark = appearance == .system ? systemIsDark : appearance == .dark
+        return (Theme.named(dark ? darkTheme : lightTheme) ?? Theme.all[dark ? 0 : 3]).shown(in: layout)
+    }
+}
+
+/// One JSON file. A file that can't be read is kept beside the new one, never overwritten.
+struct Store<Value: Codable> {
+    let name: String
+    private var file: URL { Folder.data.appendingPathComponent(name + ".json") }
+
+    func load() -> Value? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        if let value = try? JSONDecoder().decode(Value.self, from: data) { return value }
+        let aside = file.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
+        try? FileManager.default.moveItem(at: file, to: aside)
+        return nil
+    }
+
+    func save(_ value: Value) throws {
+        try Folder.prepare()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(value).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}

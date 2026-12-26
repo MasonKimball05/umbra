@@ -1,0 +1,4 @@
+module CGtk {
+    umbrella header "shim.h"
+    export *
+}

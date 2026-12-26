@@ -1,0 +1,187 @@
+import SwiftUI
+import UmbraCore
+
+/// A small form over the window, in its theme.
+private struct Sheet<Content: View>: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let title: String, problem: String?, save: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let theme = model.theme
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            content
+            if let problem { Text(problem).font(.system(size: 12.5)).foregroundStyle(theme.ansi[1].color).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.quiet(theme).keyboardShortcut(.cancelAction)
+                Button("Save", action: save).main(theme).keyboardShortcut(.defaultAction)
+            }
+        }
+        .font(.system(size: 13)).padding(20).frame(width: 460)
+        .foregroundStyle(theme.text.color).background(theme.background.color).tint(theme.accent.color)
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
+    }
+}
+
+private struct Field: View {
+    @EnvironmentObject var model: AppModel
+    @FocusState private var isFocused: Bool
+    let title: String
+    @Binding var text: String
+    var hint = ""
+    var body: some View {
+        let theme = model.theme
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 12)).foregroundStyle(theme.muted.color).accessibilityHidden(true)
+            TextField(title, text: $text, prompt: Text("")).textFieldStyle(.plain).focused($isFocused).overlay(alignment: .leading) { if text.isEmpty { Text(hint).foregroundStyle(theme.muted.color.opacity(0.75)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) } }.accessibilityHint(hint).padding(.horizontal, 9).frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.chrome.color))
+                .overlay(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).strokeBorder((isFocused ? theme.accent : theme.border).color))
+        }
+    }
+}
+
+struct HostEditor: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State var host: SavedHost
+    @State private var port = ""
+    @State private var problem: String?
+
+    var body: some View {
+        Sheet(title: "Host", problem: problem, save: save) {
+            Field(title: "Name", text: $host.name)
+            Field(title: "Address", text: $host.address, hint: "server.example.com, or a name from your SSH settings")
+            HStack(spacing: 10) {
+                Field(title: "User", text: $host.user, hint: "From your SSH settings")
+                Field(title: "Port", text: $port, hint: "22").frame(width: 90)
+            }
+            Field(title: "Run after signing in", text: $host.command, hint: "tmux attach")
+            Text("Umbra uses your own SSH settings and keys, and never stores passwords.").font(.system(size: 12)).foregroundStyle(model.theme.muted.color)
+        }.onAppear { port = host.port.map(String.init) ?? "" }
+    }
+
+    private func save() {
+        let typed = port.trimmingCharacters(in: .whitespaces)
+        host.port = typed.isEmpty ? nil : Int(typed) ?? 0
+        do { try model.workspace.save(host); dismiss() } catch { problem = error.localizedDescription }
+    }
+}
+
+struct SnippetEditor: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State var snippet: Snippet
+    @State private var problem: String?
+
+    var body: some View {
+        let theme = model.theme
+        Sheet(title: "Snippet", problem: problem, save: { do { try model.workspace.save(snippet); dismiss() } catch { problem = error.localizedDescription } }) {
+            Field(title: "Name", text: $snippet.name)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Command").font(.system(size: 12)).foregroundStyle(theme.muted.color).accessibilityHidden(true)
+                TextEditor(text: $snippet.command).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(6).frame(height: 104)
+                    .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.chrome.color)).overlay(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).strokeBorder(theme.border.color)).accessibilityLabel("Command")
+            }
+            Toggle("Press Return after typing it", isOn: $snippet.runs)
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+
+    private var settings: Binding<Preferences> { Binding { model.workspace.settings } set: { model.workspace.settings = $0 } }
+    private static let fonts = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.filter { !$0.hasPrefix(".") }.compactMap { NSFont(name: $0, size: 12)?.familyName }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.sorted() ?? []
+    private var connect: String { "claude mcp add --scope user umbra -- '\(Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("umbra-mcp").path)'" }
+
+    var body: some View {
+        Form {
+            Section("Theme") {
+                Picker("Appearance", selection: settings.appearance) { Text("Same as macOS").tag(Preferences.Appearance.system); Text("Dark").tag(Preferences.Appearance.dark); Text("Light").tag(Preferences.Appearance.light) }
+                themes("Dark theme", settings.darkTheme, dark: true)
+                themes("Light theme", settings.lightTheme, dark: false)
+            }
+            Section("Layout") {
+                HStack(spacing: 12) { ForEach(Layout.allCases, id: \.self) { layoutTile($0) } }
+                Text("Each brings its own themes, unless you've picked others.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Icon") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 8) { ForEach(AppIcon.allCases, id: \.self) { iconTile($0) } }
+            }
+            Section("Text") {
+                Picker("Font", selection: settings.fontName) { Text("SF Mono").tag(""); ForEach(Self.fonts, id: \.self) { Text($0).tag($0) } }
+                Stepper("Size: \(Int(model.workspace.settings.fontSize))", value: settings.fontSize, in: 6...40)
+            }
+            Section("Tabs") { Toggle("Reopen tabs when Umbra opens", isOn: settings.restoresTabs) }
+            Section("AI") {
+                if let problem = model.workspace.aiProblem { Text(problem).foregroundStyle(.red) }
+                Text("To let Claude Code use Umbra, run this once in a terminal:")
+                HStack { Text(connect).font(.system(size: 11, design: .monospaced)).textSelection(.enabled); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(connect, forType: .string) } }
+                Text("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.formStyle(.grouped).frame(width: 560, height: 560)
+    }
+
+    private func iconTile(_ icon: AppIcon) -> some View {
+        let isChosen = model.workspace.settings.icon == icon
+        return Button {
+            model.workspace.settings.icon = icon
+            Icon.show(icon)
+            Icon.keep(icon)
+        } label: {
+            VStack(spacing: 2) {
+                if let picture = Icon.picture(icon) { Image(nsImage: picture).resizable().interpolation(.high).frame(width: 62, height: 62) }
+                Text(icon.name).font(.system(size: 11, weight: isChosen ? .semibold : .regular)).lineLimit(1)
+            }.padding(.vertical, 5).frame(maxWidth: .infinity).background(RoundedRectangle(cornerRadius: 10).strokeBorder(isChosen ? SwiftUI.Color.accentColor : .clear, lineWidth: 2.5)).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(icon.name).accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func layoutTile(_ layout: Layout) -> some View {
+        let isChosen = model.workspace.settings.layout == layout, theme = model.workspace.settings.preview(layout, isDark: model.theme.isDark)
+        let page = RoundedRectangle(cornerRadius: layout == .hop ? 7 : 4).fill(theme.background.color)
+        func lines(_ widths: [CGFloat]) -> some View { VStack(alignment: .leading, spacing: 5) { ForEach(widths, id: \.self) { Capsule().fill(theme.text.color.opacity(0.45)).frame(width: $0, height: 3) } } }
+        return Button { model.workspace.settings.use(layout) } label: {
+            VStack(spacing: 5) {
+                Group {
+                    switch layout {
+                    case .umbra: HStack(alignment: .top, spacing: 6) { lines([22, 28, 18]).padding(.top, 14); VStack(spacing: 5) { HStack(spacing: 4) { Capsule().fill(theme.text.color.opacity(0.45)).frame(width: 24, height: 5); Capsule().fill(theme.text.color.opacity(0.2)).frame(width: 24, height: 5); Spacer() }; page } }
+                    case .eclipse: HStack(alignment: .top, spacing: 6) { VStack(alignment: .leading, spacing: 6) { HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 3).fill(theme.text.color.opacity(0.2)).frame(width: 10, height: 10) } }; lines([34, 28, 31]) }.padding(.top, 10); page }
+                    case .hop: VStack(spacing: 5) { UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6).fill(.black).frame(width: 56, height: 12).padding(.top, -7); page }
+                    }
+                }.padding(7).frame(height: 78).frame(maxWidth: .infinity).background(theme.backdropFill).clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isChosen ? SwiftUI.Color.accentColor : theme.border.color, lineWidth: isChosen ? 2.5 : 1))
+                Text(layout.name).font(.system(size: 12, weight: isChosen ? .semibold : .regular))
+                Text(layout.words).font(.system(size: 11)).foregroundStyle(.secondary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("\(layout.name): \(layout.words)").accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func themes(_ title: String, _ choice: Binding<String>, dark: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(Theme.all.filter { $0.isDark == dark }) { theme in
+                    Button { choice.wrappedValue = theme.name } label: {
+                        let isChosen = choice.wrappedValue == theme.name
+                        // A small Umbra in that theme.
+                        VStack(spacing: 5) {
+                            HStack(spacing: 4) {
+                                VStack(alignment: .leading, spacing: 4) { ForEach([14, 18, 11], id: \.self) { Capsule().fill(theme.muted.color.opacity(0.6)).frame(width: $0, height: 3) }; Spacer(minLength: 0) }.padding(.top, 7).frame(width: 22)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 3) { Capsule().fill(theme.ansi[2].color).frame(width: 16, height: 3); Capsule().fill(theme.ansi[4].color).frame(width: 12, height: 3) }
+                                    HStack(spacing: 3) { Capsule().fill(theme.text.color).frame(width: 24, height: 3); Capsule().fill(theme.ansi[3].color).frame(width: 9, height: 3) }
+                                    HStack(spacing: 3) { Capsule().fill(theme.ansi[5].color).frame(width: 9, height: 3); RoundedRectangle(cornerRadius: 1).fill(theme.accent.color).frame(width: 4, height: 7) }
+                                }.padding(7).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(RoundedRectangle(cornerRadius: 4).fill(theme.background.color))
+                            }.padding(5).frame(height: 54).background(theme.chrome.color).clipShape(RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isChosen ? SwiftUI.Color.accentColor : theme.border.color, lineWidth: isChosen ? 2.5 : 1))
+                            Text(theme.name).font(.system(size: 11, weight: isChosen ? .semibold : .regular)).lineLimit(1)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(theme.name).accessibilityAddTraits(choice.wrappedValue == theme.name ? .isSelected : [])
+                }
+            }
+        }
+    }
+}

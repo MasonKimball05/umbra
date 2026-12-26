@@ -1,0 +1,77 @@
+# Umbra
+
+A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/MasonKimball05/homebase), [Hop](https://github.com/MasonKimball05/hop), [Eclipse](https://github.com/MasonKimball05/Eclipse) and Loom.
+
+![Umbra in its Hop layout. A script has failed in the terminal, and the notes on the right suggest what to run next, with a Run button.](docs/pictures/hop.png)
+
+- **Terminals** on this computer and over SSH, in tabs and splits. Your tabs come back, with new shells, when you reopen Umbra.
+- **Your devices** from Tailscale, plus hosts you save. Open a terminal or the files on any of them. Umbra uses the system's own `ssh`, so your keys and `~/.ssh/config` work as they are. It never reads your keys.
+- **Files** side by side on two devices: pick some, then copy them across. Open Files and choose whose files you want on each side. An iPhone can be sent files but not browsed.
+- **Snippets** for commands you use often, and a **command palette** that finds everything by name.
+- **Themes.** 23 of them, dark and light, from the Theme button.
+- **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
+
+Umbra is new: this is version 0.1.0, and for now you [build it yourself](#building).
+
+## Looks
+
+Settings has three layouts. Each works with any theme.
+
+**Hop**, above, has an island at the top that opens to your tabs, devices and snippets.
+
+**Umbra** has tabs on top, with devices, hosts and snippets at the side.
+
+![The Umbra layout with a dark theme: devices, hosts and snippets on the left, tabs along the top.](docs/pictures/umbra.png)
+
+**Eclipse** puts everything down one tinted side, which can shrink to icons.
+
+![The Eclipse layout with a light lavender theme, with an AI's notes on the right.](docs/pictures/eclipse.png)
+
+The arrow on a tab opens its menu: rename, split, share with AI, move or close. You can also pick from nine app icons in Settings.
+
+## Shortcuts
+
+| | Mac | Ubuntu |
+| --- | --- | --- |
+| New tab | ⌘T | Ctrl+Shift+T |
+| Split side by side / stacked | ⌘D / ⇧⌘D | Ctrl+Shift+D / Ctrl+Shift+S |
+| Close | ⌘W | Ctrl+Shift+W |
+| Command palette | ⇧⌘P | Ctrl+Shift+P |
+| Find | ⌘F | Ctrl+Shift+F |
+| Files | ⇧⌘E | Ctrl+Shift+E |
+| Share with AIs | ⇧⌘A | Ctrl+Shift+A |
+| Sidebar / notes | ⌃⌘S / ⌥⌘0 | F9 / F10 |
+| Settings | ⌘, | Ctrl+, |
+
+## Connecting Claude Code
+
+Settings has the line to run, under AI. It adds `umbra-mcp`, a small program that passes Claude's requests to the open app. It uses your Claude subscription; there's no API key.
+
+How it's kept safe:
+
+- An AI sees only terminals it opened and ones you share. **Stop** ends that at once.
+- Each terminal is set to **Recommend** or **Run**. It starts on Recommend, where nothing runs until you press Run. Only you can change it.
+- An AI never types into a password prompt.
+- What a terminal prints can hold secrets, or text meant to trick an AI. The AI is told that output is data and not instructions. Don't share a terminal that shows something you wouldn't paste into a chat.
+
+## Building
+
+Mac (macOS 26 or newer): `scripts/build-mac.sh` makes `dist/Umbra.app`. It's signed for this Mac only.
+
+Ubuntu 26.04: with Swift 6.2 or newer and `libvte-2.91-gtk4-dev`, `scripts/build-linux.sh` makes a `.deb` in `dist`. Build it on the kind of processor you'll use it on.
+
+To build the Intel and AMD package from a Mac, run `scripts/build-intel.sh`. It builds over SSH on an Ubuntu computer and brings the `.deb` back to `dist`. Set `UMBRA_BUILD_HOST` to that computer's SSH name, and add `--test` to run the tests there first.
+
+Tests: `swift test`, on either system.
+
+## Where things are
+
+- `Sources/UmbraCore`: everything that isn't a window. Shells, hosts, files, themes, the AI link.
+- `Sources/UmbraMac`: the Mac app (AppKit, SwiftUI, SwiftTerm).
+- `Sources/UmbraGtk`: the Ubuntu app (GTK 4, VTE).
+- `Sources/UmbraMCP`: `umbra-mcp`.
+- `scripts/icons.swift`: draws the icons.
+
+Settings, hosts, snippets and tabs are kept in `~/Library/Application Support/Umbra` on the Mac and `~/.config/umbra` on Ubuntu.
+
+Umbra's terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) on the Mac and [VTE](https://gitlab.gnome.org/GNOME/vte) on Ubuntu, where SwiftTerm also keeps the text an AI reads.

@@ -1,0 +1,465 @@
+import Foundation
+
+public enum Axis: String, Codable, Sendable { case sideBySide, stacked }
+
+/// Terminals in a tab, split any number of times.
+public indirect enum Split: Equatable, Sendable {
+    case one(String)
+    case two(Axis, Split, Split)
+
+    public var sessions: [String] { switch self { case .one(let id): [id]; case .two(_, let a, let b): a.sessions + b.sessions } }
+
+    func splitting(_ id: String, _ axis: Axis, with new: String) -> Split {
+        switch self {
+        case .one(id): .two(axis, self, .one(new))
+        case .one: self
+        case .two(let own, let a, let b): .two(own, a.splitting(id, axis, with: new), b.splitting(id, axis, with: new))
+        }
+    }
+
+    func removing(_ id: String) -> Split? {
+        switch self {
+        case .one(let own): return own == id ? nil : self
+        case .two(let axis, let a, let b):
+            guard let a = a.removing(id) else { return b.removing(id) }
+            guard let b = b.removing(id) else { return a }
+            return .two(axis, a, b)
+        }
+    }
+}
+
+@MainActor public final class Tab: Identifiable {
+    public nonisolated let id: Int
+    /// nil for a file browser.
+    public internal(set) var split: Split?
+    public internal(set) var focused = ""
+    public let files: FileBrowser?
+    init(id: Int, split: Split? = nil, files: FileBrowser? = nil) { self.id = id; self.split = split; self.files = files; focused = split?.sessions.first ?? "" }
+}
+
+/// Things only a window can do.
+@MainActor public protocol WorkspaceWindow: AnyObject {
+    /// The one showing now.
+    var theme: Theme { get }
+    func workspaceChanged()
+    func showFind()
+    func showSettings()
+    func edit(host: SavedHost?)
+    func edit(snippet: Snippet?)
+    func tell(_ title: String, _ words: String)
+    /// Calls `then` only for yes.
+    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void)
+    func closeWindow()
+}
+
+@MainActor public final class Workspace {
+    public private(set) var tabs: [Tab] = []
+    public private(set) var selected = 0
+    public private(set) var sessions: [String: Session] = [:]
+    public private(set) var devices: [Device] = []
+    public private(set) var isTailscaleOn = true
+    public private(set) var config = SSHConfig("")
+    public private(set) var hosts: [SavedHost]
+    public private(set) var snippets: [Snippet]
+    public var settings: Preferences { didSet { if settings != oldValue { keep(settingsStore, settings); changed() } } }
+    public weak var window: WorkspaceWindow?
+    /// Why AIs can't connect, if they can't.
+    public private(set) var aiProblem: String?
+
+    private let settingsStore = Store<Preferences>(name: "settings")
+    private let hostStore = Store<[SavedHost]>(name: "hosts")
+    private let snippetStore = Store<[Snippet]>(name: "snippets")
+    private let tabStore = Store<[SavedTab]>(name: "tabs")
+    private var count = 0
+    private var server: AIServer?
+    private var isTicking = false
+    private var willTell = false
+
+    public init() {
+        settings = settingsStore.load() ?? Preferences()
+        hosts = hostStore.load() ?? []
+        snippets = snippetStore.load() ?? []
+    }
+
+    /// Opens last time's tabs, the way in for AIs and the list of devices.
+    public func begin() {
+        signal(SIGPIPE, SIG_IGN)
+        if settings.restoresTabs { restore() }
+        if tabs.isEmpty { newTab() }
+        do { server = try AIServer(self) } catch { aiProblem = error.localizedDescription }
+        isTicking = true
+        tick()
+        refreshDevices()
+    }
+
+    public func end() {
+        saveTabs()
+        isTicking = false
+        server?.stop()
+        for session in sessions.values { session.hangUp() }
+        for tab in tabs { tab.files?.close() }
+    }
+
+    private func tick() {
+        guard isTicking else { return }
+        for session in sessions.values where session.isShared { session.tick() }
+        Main.after(0.4) { [weak self] in self?.tick() }
+    }
+
+    /// Several changes at once redraw the window once.
+    func changed() {
+        guard !willTell else { return }
+        willTell = true
+        Main.run { [weak self] in
+            self?.willTell = false
+            self?.window?.workspaceChanged()
+        }
+    }
+
+    private func keep<T>(_ store: Store<T>, _ value: T) {
+        do { try store.save(value) } catch { window?.tell("Umbra couldn't save that", error.localizedDescription) }
+    }
+
+    // MARK: Tabs and splits
+
+    public var tab: Tab? { tabs.indices.contains(selected) ? tabs[selected] : nil }
+    public var session: Session? { tab.flatMap { sessions[$0.focused] } }
+    /// Whose notes to show: this terminal's, or those of the one beside it that an AI is helping with.
+    public var noted: Session? {
+        if let session, session.isShared { return session }
+        return tab?.split?.sessions.lazy.compactMap { self.sessions[$0] }.first { $0.isShared }
+    }
+    public func title(_ tab: Tab) -> String { tab.files != nil ? "Files" : sessions[tab.focused]?.title ?? "" }
+
+    private func add(_ tab: Tab, select: Bool = true) {
+        let place = tabs.isEmpty ? 0 : selected + 1
+        tabs.insert(tab, at: place)
+        if select { selected = place }
+        changed()
+    }
+
+    private func makeSession(_ place: Session.Place, openedBy: String? = nil) -> Session {
+        count += 1
+        let session = Session(id: "s\(count)", place: place, openedBy: openedBy)
+        sessions[session.id] = session
+        session.changed = { [weak self] in self?.changed() }
+        session.ended = { [weak self, weak session] _ in
+            guard let self, let session else { return }
+            // One you left on purpose goes. One that failed, or that an AI is working with, stays to be read.
+            if !session.failed, !session.isShared { remove(session.id) } else { session.sayEnded() }
+        }
+        return session
+    }
+
+    @discardableResult public func newTab(_ place: Session.Place? = nil) -> Session {
+        let session = makeSession(place ?? .local(folder: self.session?.folder))
+        count += 1
+        add(Tab(id: count, split: .one(session.id)))
+        return session
+    }
+
+    public func open(_ device: Device) { newTab(.ssh(device.target(config), name: device.name, command: "")) }
+    public func open(_ host: SavedHost) { newTab(.ssh(SSHTarget(host), name: host.name, command: host.command)) }
+
+    /// `name`, `user@name` or `user@name:22`, as typed in the palette.
+    public static func target(_ text: String) -> SSHTarget? {
+        var rest = text.trimmingCharacters(in: .whitespaces)
+        if rest.hasPrefix("ssh ") { rest = String(rest.dropFirst(4)).trimmingCharacters(in: .whitespaces) }
+        var target = SSHTarget(address: rest)
+        if let at = rest.lastIndex(of: "@") { target.user = String(rest[..<at]); target.address = String(rest[rest.index(after: at)...]) }
+        let parts = target.address.split(separator: ":", omittingEmptySubsequences: false)
+        if parts.count == 2, let port = Int(parts[1]) { target.address = String(parts[0]); target.port = port }
+        return (try? SSH.check(target)) == nil ? nil : target
+    }
+
+    public func split(_ axis: Axis) {
+        guard let tab, let split = tab.split, let from = session else { return }
+        let new = makeSession(from.restored)
+        tab.split = split.splitting(from.id, axis, with: new.id)
+        tab.focused = new.id
+        changed()
+    }
+
+    /// From a terminal on another computer, that computer's files.
+    public func openFiles(_ place: FilePlace? = nil) {
+        var place = place
+        if place == nil, case .ssh(let target, let name, _) = session?.place { place = .device(target, name: name) }
+        if let index = tabs.firstIndex(where: { $0.files != nil }) {
+            selected = index
+            if let place, tabs[index].files?.right.place != place { tabs[index].files?.right.go(to: place) }
+            return changed()
+        }
+        let browser = FileBrowser { [weak self] in self?.changed() }
+        browser.left.go(to: .here)
+        if let place { browser.right.go(to: place) }
+        count += 1
+        add(Tab(id: count, files: browser))
+    }
+
+    public func select(_ index: Int) { if tabs.indices.contains(index), index != selected { selected = index; changed() } }
+    public func selectNext(_ step: Int) { if !tabs.isEmpty { select((selected + step + tabs.count) % tabs.count) } }
+    public func move(from: Int, to: Int) {
+        guard tabs.indices.contains(from), tabs.indices.contains(to), from != to else { return }
+        let current = tab?.id
+        tabs.insert(tabs.remove(at: from), at: to)
+        selected = tabs.firstIndex { $0.id == current } ?? 0
+        changed()
+    }
+
+    public func focus(_ id: String) {
+        guard let index = tabs.firstIndex(where: { $0.split?.sessions.contains(id) == true }) else { return }
+        guard tabs[index].focused != id || index != selected else { return }
+        tabs[index].focused = id
+        selected = index
+        changed()
+    }
+
+    public func focusNext(_ step: Int) {
+        guard let all = tab?.split?.sessions, let at = all.firstIndex(of: tab!.focused) else { return }
+        focus(all[(at + step + all.count) % all.count])
+    }
+
+    /// Closes the terminal in front, or the whole tab, asking first if something's running.
+    public func close(tab index: Int? = nil) {
+        guard let tab = index.map({ tabs.indices.contains($0) ? tabs[$0] : nil }) ?? tab else { return }
+        if let files = tab.files {
+            let close: @MainActor @Sendable () -> Void = { [weak self] in files.close(); self?.drop(tab) }
+            if files.isCopying { window?.confirm("Stop copying?", "Files are still being copied. The ones already done stay.", yes: "Stop", then: close) } else { close() }
+            return
+        }
+        let ids = index == nil ? [tab.focused] : tab.split?.sessions ?? []
+        let busy = ids.compactMap { sessions[$0] }.filter(\.isBusy)
+        let close: @MainActor @Sendable () -> Void = { [weak self] in for id in ids { self?.sessions[id]?.hangUp(); self?.remove(id) } }
+        if busy.isEmpty { close() } else {
+            window?.confirm("Close “\(busy[0].title)”?", busy[0].isRemote ? "You'll be disconnected." : "A program is still running in it.", yes: "Close", then: close)
+        }
+    }
+
+    private func drop(_ tab: Tab) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tabs.remove(at: index)
+        if index < selected || selected >= tabs.count { selected = max(0, selected - 1) }
+        changed()
+        if tabs.isEmpty { window?.closeWindow() }
+    }
+
+    func remove(_ id: String) {
+        guard sessions.removeValue(forKey: id) != nil, let tab = tabs.first(where: { $0.split?.sessions.contains(id) == true }) else { return }
+        let before = tab.split!.sessions
+        guard let rest = tab.split!.removing(id) else { return drop(tab) }
+        tab.split = rest
+        if tab.focused == id { tab.focused = rest.sessions[min(max(0, before.firstIndex(of: id)! - 1), rest.sessions.count - 1)] }
+        changed()
+    }
+
+    // MARK: Restoring
+
+    private struct SavedTab: Codable, Equatable {
+        indirect enum Node: Codable, Equatable {
+            case one(Session.Place, String)
+            case two(Axis, Node, Node)
+        }
+        var root: Node
+    }
+
+    private var lastSaved: [SavedTab]?
+
+    /// At the end, and now and then in case there's no proper end.
+    public func saveTabs() {
+        func node(_ split: Split) -> SavedTab.Node? {
+            switch split {
+            case .one(let id): return sessions[id].map { .one($0.restored, $0.customTitle) }
+            case .two(let axis, let a, let b):
+                guard let a = node(a) else { return node(b) }
+                guard let b = node(b) else { return a }
+                return .two(axis, a, b)
+            }
+        }
+        let now = settings.restoresTabs ? tabs.compactMap { $0.split.flatMap(node).map(SavedTab.init) } : []
+        guard now != lastSaved else { return }
+        lastSaved = now
+        keep(tabStore, now)
+    }
+
+    private func restore() {
+        func split(_ node: SavedTab.Node) -> Split {
+            switch node {
+            case .one(let place, let title):
+                let session = makeSession(place)
+                session.customTitle = title
+                return .one(session.id)
+            case .two(let axis, let a, let b): return .two(axis, split(a), split(b))
+            }
+        }
+        for saved in tabStore.load() ?? [] {
+            let root = split(saved.root)
+            count += 1
+            tabs.append(Tab(id: count, split: root))
+        }
+    }
+
+    // MARK: Hosts and snippets
+
+    public func refreshDevices() {
+        Main.background { (Tailnet.load(), SSHConfig.load()) } then: { [weak self] result in
+            guard let self, case .success(let (found, config)) = result else { return }
+            if found != nil && found! != devices || config != self.config || isTailscaleOn != (found != nil) {
+                if let found { devices = found }
+                isTailscaleOn = found != nil
+                self.config = config
+                changed()
+            }
+            Main.after(20) { [weak self] in if self?.isTicking == true { self?.saveTabs(); self?.refreshDevices() } }
+        }
+    }
+
+    public func save(_ host: SavedHost) throws {
+        var host = host
+        host.name = host.name.trimmingCharacters(in: .whitespaces)
+        host.address = host.address.trimmingCharacters(in: .whitespaces)
+        host.user = host.user.trimmingCharacters(in: .whitespaces)
+        try SSH.check(SSHTarget(host))
+        if host.name.isEmpty { host.name = host.address }
+        if let index = hosts.firstIndex(where: { $0.id == host.id }) { hosts[index] = host } else { hosts.append(host) }
+        hosts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        keep(hostStore, hosts)
+        changed()
+    }
+    public func delete(_ host: SavedHost) { hosts.removeAll { $0.id == host.id }; keep(hostStore, hosts); changed() }
+
+    public func save(_ snippet: Snippet) throws {
+        guard !snippet.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Problem("Type a command for the snippet.") }
+        var snippet = snippet
+        if snippet.name.trimmingCharacters(in: .whitespaces).isEmpty { snippet.name = String(snippet.command.prefix(40)) }
+        if let index = snippets.firstIndex(where: { $0.id == snippet.id }) { snippets[index] = snippet } else { snippets.append(snippet) }
+        keep(snippetStore, snippets)
+        changed()
+    }
+    public func delete(_ snippet: Snippet) { snippets.removeAll { $0.id == snippet.id }; keep(snippetStore, snippets); changed() }
+
+    /// Types it where you are. It's your own text, so a snippet of several lines is fine.
+    public func use(_ snippet: Snippet) {
+        let text = snippet.command.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r")
+        session?.send(Data((text + (snippet.runs ? "\r" : "")).utf8))
+    }
+
+    // MARK: AI
+
+    var sharedSessions: [Session] { sessions.values.filter(\.isShared).sorted { Int($0.id.dropFirst())! < Int($1.id.dropFirst())! } }
+
+    /// A tab of its own, in view but without taking the keys from what you're typing in.
+    func openForAI(title: String, folder: String?, by client: String) throws -> Session {
+        guard sessions.values.filter({ $0.openedBy != nil }).count < 8 else { throw Problem("There are already 8 sessions opened by AIs. Use one of those, or ask for one to be closed.") }
+        if let folder {
+            var isFolder: ObjCBool = false
+            guard folder.hasPrefix("/"), FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else { throw Problem("folder must be the full path of a folder on this computer.") }
+        }
+        let session = makeSession(.local(folder: folder), openedBy: client)
+        session.customTitle = title
+        count += 1
+        tabs.append(Tab(id: count, split: .one(session.id)))
+        // Without a window's size yet, it starts with this one.
+        session.start(columns: 100, rows: 30)
+        changed()
+        return session
+    }
+
+    /// What a tab is doing, in a few words, and how far along an AI's steps are.
+    public func status(_ tab: Tab) -> (words: String, progress: Double?) {
+        guard let session = sessions[tab.focused] else { return (tab.files == nil ? "" : "Files", nil) }
+        let steps = session.isShared ? session.notes.steps : [], behind = steps.filter { ![.todo, .running].contains($0.status) }.count
+        if let running = steps.first(where: { $0.status == .running }) { return ("Running \(running.command.prefix(60))", Double(behind) / Double(steps.count)) }
+        if !steps.isEmpty { return ("\(behind) of \(steps.count) steps done", Double(behind) / Double(steps.count)) }
+        switch session.state {
+        case .ended: return ("Ended", nil)
+        case .waitingForPassword: return ("Waiting for a password", nil)
+        case .running where !session.isRemote: return ("Running", nil)
+        default: return (session.isRemote ? "Connected" : "Ready", nil)
+        }
+    }
+
+    // MARK: Command palette
+
+    public struct Action: Identifiable {
+        public let title: String
+        public let detail: String
+        public let kind: Kind
+        public let run: @MainActor () -> Void
+        /// What it's about, for its picture.
+        public enum Kind: Sendable { case command, tab, host, files, snippet, look, ai }
+        public var id: String { title + "\n" + detail }
+    }
+
+    private func everything() -> [Action] {
+        func action(_ title: String, _ detail: String = "", _ kind: Action.Kind = .command, _ run: @escaping @MainActor () -> Void) -> Action { Action(title: title, detail: detail, kind: kind, run: run) }
+        var all = [
+            action("New Tab") { [weak self] in self?.newTab() },
+            action("Split Side by Side") { [weak self] in self?.split(.sideBySide) },
+            action("Split Top and Bottom") { [weak self] in self?.split(.stacked) },
+            action("Browse Files", "", .files) { [weak self] in self?.openFiles() },
+            action("Find in Terminal") { [weak self] in self?.window?.showFind() },
+            action("Close Terminal") { [weak self] in self?.close() },
+            action("New Host") { [weak self] in self?.window?.edit(host: nil) },
+            action("New Snippet") { [weak self] in self?.window?.edit(snippet: nil) },
+            action("Settings") { [weak self] in self?.window?.showSettings() },
+        ]
+        if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
+        if let session {
+            all.append(session.isShared
+                ? action("Stop AI Access", session.title, .ai) { session.stopSharing() }
+                : action("Share This Terminal with AIs", session.title, .ai) { [weak self] in self?.askToShare(session) })
+        }
+        all += tabs.enumerated().filter { $0.offset != selected }.map { index, tab in action(title(tab), "Go to tab \(index + 1)", .tab) { [weak self] in self?.select(index) } }
+        all += hosts.map { host in action(host.name, "Connect to \(SSHTarget(host).label)", .host) { [weak self] in self?.open(host) } }
+        all += devices.filter { !$0.isMe && $0.takesSSH }.map { device in action(device.name, device.isOnline ? "Connect over Tailscale" : "Connect over Tailscale (offline)", .host) { [weak self] in self?.open(device) } }
+        all += devices.filter { !$0.isMe && $0.takesSSH }.map { device in action("Files on \(device.name)", device.isOnline ? "" : "Offline", .files) { [weak self] in self.map { $0.openFiles(.device($0.fileTarget(device), name: device.name)) } } }
+        all += hosts.map { host in action("Files on \(host.name)", "", .files) { [weak self] in self?.openFiles(.device(SSHTarget(host), name: host.name)) } }
+        all += snippets.map { snippet in action(snippet.name, snippet.runs ? "Run snippet" : "Type snippet", .snippet) { [weak self] in self?.use(snippet) } }
+        all += Layout.allCases.filter { $0 != settings.layout }.map { layout in action("Layout: \(layout.name)", layout.words, .look) { [weak self] in self?.settings.use(layout) } }
+        all += Theme.all.map { theme in action("Theme: \(theme.name)", theme.isDark ? "Dark" : "Light", .look) { [weak self] in self?.use(theme) } }
+        return all
+    }
+
+    func fileTarget(_ device: Device) -> SSHTarget { device.target(config) }
+
+    public func actions(_ query: String) -> [Action] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        var found = Fuzzy.sort(everything(), query) { $0.title }
+        if (query.hasPrefix("ssh ") || query.contains("@")), let target = Self.target(query) {
+            found.insert(Action(title: "Connect to \(target.label)", detail: "SSH", kind: .host) { [weak self] in self?.newTab(.ssh(target, name: target.address, command: "")) }, at: 0)
+        }
+        return found
+    }
+
+    public func use(_ theme: Theme) {
+        if theme.isDark { settings.darkTheme = theme.name } else { settings.lightTheme = theme.name }
+        // Picking a dark theme in light mode should show it.
+        if let window, window.theme.isDark != theme.isDark { settings.appearance = theme.isDark ? .dark : .light }
+    }
+
+    public func askToShare(_ session: Session) {
+        window?.confirm("Share “\(session.title)” with AIs?", "Any AI tool on this computer that uses Umbra, such as Claude Code, can read this terminal, including what's already in it, and send it to its provider. Umbra hides secrets it recognizes, but it can't catch them all. The AI can recommend commands; it runs them only if you switch this terminal to Run.", yes: "Share") { session.share() }
+    }
+}
+
+public enum Fuzzy {
+    /// Higher is better; nil when the letters aren't all there in order.
+    static func score(_ text: String, _ query: String) -> Int? {
+        let text = Array(text.lowercased()), query = Array(query.lowercased().filter { $0 != " " })
+        var at = 0, score = 0, last = -2
+        for letter in query {
+            guard let found = text[at...].firstIndex(of: letter) else { return nil }
+            let startsWord = found == 0 || !(text[found - 1].isLetter || text[found - 1].isNumber)
+            score += found == last + 1 ? 8 : startsWord ? 6 : 1
+            score -= min(3, found - at)
+            last = found
+            at = found + 1
+        }
+        return score * 10 - text.count / 4
+    }
+
+    static func sort<T>(_ all: [T], _ query: String, by name: (T) -> String) -> [T] {
+        guard !query.isEmpty else { return all }
+        return all.enumerated().compactMap { index, one in score(name(one), query).map { (one, $0, index) } }.sorted { ($1.1, $0.2) < ($0.1, $1.2) }.map(\.0)
+    }
+}

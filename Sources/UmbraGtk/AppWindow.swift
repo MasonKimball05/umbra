@@ -1,0 +1,783 @@
+import CGtk
+import Foundation
+import UmbraCore
+
+/// The window's side of the workspace. Each part is redrawn only when what it shows has changed, so a click or a half-typed word isn't lost.
+@MainActor final class AppWindow: WorkspaceWindow {
+    let app: UnsafeMutablePointer<GtkApplication>
+    let workspace = Workspace()
+    let window: Widget
+    private let tabs = row(2), sideTabs = column(2), railTabs = column(6), chips = row(2), sidebar = column(0), eclipsePlaces = column(0), tiles = gtk_grid_new()!, railPlaces = column(6), notes = column(0), middle = gtk_stack_new()!, body = row(Look.gap)
+    private let sidebarHolder: Widget, notesHolder: Widget, overlay = gtk_overlay_new()!
+    private let css = gtk_css_provider_new()!
+    private var drawn: [String: String] = [:]
+    private var pages: [Int: (shape: String, page: Widget)] = [:]
+    private var panes: [String: TerminalPane] = [:]
+    private var files: [Int: FilesView] = [:]
+    private var palette: Palette?
+    private var finder: Widget?
+    private var showsNotes = true { didSet { workspaceChanged() } }
+    /// Steps opened to read in full.
+    private var opened: Set<String> = []
+    private var shareButtons: [Widget] = [], splitButtons: [Widget] = []
+    /// A frame for each layout, round the same terminals.
+    private let umbraSide: Widget, eclipseSide: Widget, rail: Widget, umbraTop: Widget, hopTop: Widget, railToggle: Widget
+    /// What the hidden sidebar held, and words that go when there's no room for them.
+    private let doors: Widget, doorToggle: Widget
+    private var hopWords: [Widget] = [], topWords: [Widget] = []
+    private let chipScroller: Widget, hopLeft: Widget, hopRight: Widget
+    /// Hop's: hanging from the top edge. Its lower part is there only while it's open.
+    private let island = styled(column(0), "island")
+    private var lastFocus = ""
+    private var agreed = false
+    private var settingsWindow: SettingsWindow?
+
+    var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
+
+    init(_ app: UnsafeMutablePointer<GtkApplication>) {
+        self.app = app
+        window = gtk_application_window_new(app)!
+        sidebarHolder = column(0)
+        notesHolder = styled(notes, "panel")
+        gtk_widget_set_overflow(notes, GTK_OVERFLOW_HIDDEN)
+        gtk_widget_set_size_request(notesHolder, gint(Look.notes), -1)
+        for side in [sidebarHolder, notesHolder] { gtk_widget_set_hexpand(side, 0) }
+        gtk_window_set_title(the(window), "Umbra")
+        gtk_window_set_default_size(the(window), 1120, 720)
+        gtk_window_set_icon_name(the(window), "com.masonkimball.Umbra")
+        gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), OpaquePointer(css), 800)
+
+        var act: (@MainActor (AppWindow) -> Void) -> Void = { _ in }
+        var splits: [Widget] = [], shares: [Widget] = []
+        func image(_ name: String) -> Widget { gtk_image_new_from_icon_name(name)! }
+        /// Splitting and sharing, for the terminal you're in. Returns their words.
+        func terminalButtons(_ box: Widget) -> [Widget] {
+            let split = worded(image("view-dual-symbolic"), "Split", "Split: two terminals side by side (Ctrl+Shift+D)") { _ in act { $0.workspace.split(.sideBySide) } }
+            let share = worded(label("✦"), "Share with AI", "Let AIs read this terminal and suggest commands (Ctrl+Shift+A)") { _ in act { me in if let session = me.workspace.session { me.workspace.askToShare(session) } } }
+            for part in [split.button, share.button] { gtk_widget_set_valign(part, GTK_ALIGN_CENTER); gtk_widget_set_halign(part, GTK_ALIGN_CENTER); add(part, to: box) }
+            splits.append(split.button)
+            shares.append(share.button)
+            return [split.words, share.words]
+        }
+        func hide(_ words: [Widget]) { for one in words { gtk_widget_set_visible(one, 0) } }
+        func filesButton() -> (button: Widget, words: Widget) { worded(image("folder-symbolic"), "Files", "Copy files between your devices (Ctrl+Shift+E)") { _ in act { $0.workspace.openFiles() } } }
+        func themeButton() -> (button: Widget, words: Widget) { worded(image("applications-graphics-symbolic"), "Theme", "Change the colors") { button in act { openMenu(button, $0.themeMenu()) } } }
+        func settingsWorded() -> (button: Widget, words: Widget) { worded(image("emblem-system-symbolic"), "Settings", "Settings (Ctrl+,)") { _ in act { $0.showSettings() } } }
+        /// The foot of a sidebar.
+        func foot() -> Widget {
+            let all = column(0, styled(pads(row(), 8, 6), "rule"))
+            for one in [filesButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
+            gtk_widget_set_margin_start(all, 6); gtk_widget_set_margin_end(all, 6); gtk_widget_set_margin_bottom(all, 8)
+            return all
+        }
+        func moves(_ child: Widget) -> Widget { let handle = gtk_window_handle_new()!; gtk_window_handle_set_child(the(handle), child); return handle }
+        func settingsButton() -> Widget { icon("emblem-system-symbolic", "Settings (Ctrl+,)") { act { $0.showSettings() } } }
+        func toggle(_ help: String) -> Widget { icon("sidebar-show-symbolic", help) { act { $0.workspace.settings.showsSidebar.toggle() } } }
+        func center(_ box: Widget) { var child = gtk_widget_get_first_child(box); while let one = child { gtk_widget_set_valign(one, GTK_ALIGN_CENTER); child = gtk_widget_get_next_sibling(one) } }
+        let tabScroller = scrolls(tabs, across: true)
+        gtk_scrolled_window_set_propagate_natural_width(the(tabScroller), 1)
+
+        // No title bar: the tabs are the top, and its empty parts move the window.
+        let none = row()
+        gtk_widget_set_visible(none, 0)
+        gtk_window_set_titlebar(the(window), none)
+        doorToggle = toggle("Show the sidebar (F9)")
+        doors = row(2, doorToggle, icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, settingsButton())
+        gtk_widget_set_margin_start(doors, 6)
+        let topActions = row(2)
+        topWords = terminalButtons(topActions)
+        let top = styled(row(2, doors, tabScroller, icon("list-add-symbolic", "New tab (Ctrl+Shift+T)") { act { $0.workspace.newTab() } }, grows(row()), topActions, gtk_window_controls_new(GTK_PACK_END)!), "top")
+        gtk_widget_set_size_request(top, -1, gint(Look.topBar))
+        for part in [tabs, tabScroller] { gtk_widget_set_valign(part, GTK_ALIGN_CENTER) }
+        center(top)
+        umbraTop = moves(top)
+
+        let search = pressable(row(7, gtk_image_new_from_icon_name("system-search-symbolic"), grows(label("Search or connect")), label("Ctrl+Shift+P", "detail")), "search") { act { $0.showPalette() } }
+        gtk_widget_set_focus_on_click(search, 0)
+        let sideToggle = toggle("Hide the sidebar (F9)")
+        gtk_widget_set_valign(sideToggle, GTK_ALIGN_CENTER)
+        umbraSide = column(0, moves(pads(row(4, gtk_window_controls_new(GTK_PACK_START), grows(search), sideToggle), 10, 7)), grows(scrolls(pads(sidebar, 6, 0)), across: false, down: true), foot())
+
+        // Eclipse: everything down the side, or only its icons.
+        let controls = row(0, gtk_window_controls_new(GTK_PACK_START), gtk_window_controls_new(GTK_PACK_END))
+        let sideHead = pads(row(2, controls, grows(row()), toggle("Show only icons (F9)")), 8, 0)
+        gtk_widget_set_size_request(sideHead, -1, gint(Look.topBar))
+        center(sideHead)
+        let where_ = pads(pressable(row(8, image("system-search-symbolic"), grows(label("Search or connect")), label("Ctrl+Shift+P", "muted", "detail")), "address") { act { $0.showPalette() } }, 10, 0)
+        gtk_widget_set_tooltip_text(where_, "Search or connect (Ctrl+Shift+P)")
+        gtk_widget_set_focus_on_click(where_, 0)
+        gtk_grid_set_column_homogeneous(the(tiles), 1); gtk_grid_set_column_spacing(the(tiles), 6); gtk_grid_set_row_spacing(the(tiles), 6)
+        gtk_widget_set_margin_top(tiles, 10)
+        for side in [gtk_widget_set_margin_start, gtk_widget_set_margin_end] { side(tiles, 4) }
+        let newTab = pressable(row(10, gtk_image_new_from_icon_name("list-add-symbolic"), label("New Tab")), "flat", "side-row") { act { $0.workspace.newTab() } }
+        gtk_widget_set_tooltip_text(newTab, "New tab (Ctrl+Shift+T)")
+        gtk_widget_set_focus_on_click(newTab, 0)
+        let down = pads(column(0, tiles, eclipsePlaces, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs), 6, 0)
+        let sideActions = pads(row(2), 8, 4)
+        _ = terminalButtons(sideActions)
+        eclipseSide = column(0, moves(sideHead), where_, grows(scrolls(down), across: false, down: true), sideActions, foot())
+        let railHead = styled(row(0, gtk_window_controls_new(GTK_PACK_START), gtk_window_controls_new(GTK_PACK_END)), "tight")
+        gtk_widget_set_size_request(railHead, -1, gint(Look.topBar))
+        gtk_widget_set_halign(railHead, GTK_ALIGN_CENTER)
+        center(railHead)
+        railToggle = toggle("Show the whole sidebar (F9)")
+        let railRule = styled(pads(row(), 0, 6), "rule")
+        gtk_widget_set_size_request(railRule, 34, -1)
+        let railMiddle = column(6, railTabs, icon("list-add-symbolic", "New tab (Ctrl+Shift+T)") { act { $0.workspace.newTab() } }, railRule, railPlaces)
+        let railActions = column(6), railTheme = themeButton()
+        hide(terminalButtons(railActions) + [railTheme.words])
+        rail = column(6, moves(railHead), icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, grows(scrolls(railMiddle), across: false, down: true), railActions, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, railTheme.button, settingsButton(), railToggle)
+        gtk_widget_set_margin_bottom(rail, 8)
+        for box in [rail, railMiddle] { var child = gtk_widget_get_first_child(box); while let one = child { if one != railMiddle, gtk_widget_get_hexpand(one) == 0, g_type_check_instance_is_a(UnsafeMutableRawPointer(one).assumingMemoryBound(to: GTypeInstance.self), gtk_scrolled_window_get_type()) == 0 { gtk_widget_set_halign(one, GTK_ALIGN_CENTER) }; child = gtk_widget_get_next_sibling(one) } }
+        for side in [umbraSide, eclipseSide, rail] { add(grows(side, across: false, down: true), to: sidebarHolder) }
+
+        // Hop: what the island doesn't show, on either side of it.
+        let left = row(0), right = row(0)
+        for (one, box) in [
+            (worded(image("network-server-symbolic"), "Devices", "Open a terminal or files on another computer") { _ in act { $0.showPalette(.places) } }, left), (filesButton(), left),
+            (worded(image("insert-text-symbolic"), "Snippets", "Commands you use often") { _ in act { $0.showPalette(.snippets) } }, left),
+        ] { add(one.button, to: box); hopWords.append(one.words) }
+        let actions = terminalButtons(right)
+        // Splitting is in the tab's menu, by name.
+        gtk_box_remove(the(right), splits.removeLast())
+        hopWords.append(actions[1])
+        for one in [themeButton(), settingsWorded()] { add(one.button, to: right); hopWords.append(one.words) }
+        hopLeft = row(2, gtk_window_controls_new(GTK_PACK_START), left)
+        hopRight = row(2, right, gtk_window_controls_new(GTK_PACK_END))
+        center(hopLeft); center(hopRight)
+        let hop = pads(row(2, hopLeft, grows(row()), hopRight), 8, 0)
+        gtk_widget_set_size_request(hop, -1, 48)
+        center(hop)
+        hopTop = moves(hop)
+        chipScroller = scrolls(chips, across: true)
+        gtk_scrolled_window_set_propagate_natural_width(the(chipScroller), 1)
+        let islandTop = styled(row(4, chipScroller, grows(row()), icon("list-add-symbolic", "New tab (Ctrl+Shift+T)") { act { $0.workspace.newTab(); $0.hidePalette() } }, icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }), "island-top")
+        center(islandTop)
+        add(islandTop, to: island)
+        gtk_widget_set_halign(island, GTK_ALIGN_CENTER)
+        gtk_widget_set_valign(island, GTK_ALIGN_START)
+        gtk_widget_set_overflow(island, GTK_OVERFLOW_HIDDEN)
+
+        _ = grows(middle, down: true)
+        for part in [middle, notesHolder] { add(part, to: body) }
+        gtk_widget_set_margin_end(body, gint(Look.gap))
+        gtk_widget_set_margin_bottom(body, gint(Look.gap))
+        gtk_overlay_set_child(the(overlay), row(0, styled(sidebarHolder, "side"), grows(column(0, umbraTop, styled(hopTop, "top"), grows(body, down: true)))))
+        gtk_overlay_add_overlay(the(overlay), island)
+        shareButtons = shares
+        splitButtons = splits
+        gtk_window_set_child(the(window), styled(overlay, "frame"))
+        act = { [unowned self] in $0(self) }
+        on(window, "notify::default-width") { [weak self] in self?.placeSides(); self?.drawTabs() }
+
+        umbra_on_key(window, { data, key, state in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().press(key, state) ? 1 : 0 } }, Unmanaged.passUnretained(self).toOpaque())
+        g_signal_connect_close(window, self)
+        umbra_on_dark({ data in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().workspaceChanged() } }, Unmanaged.passUnretained(self).toOpaque())
+        workspace.window = self
+        workspace.begin()
+        workspaceChanged()
+        gtk_window_present(the(window))
+    }
+
+    func present() { gtk_window_present(the(window)) }
+
+    // MARK: Drawing
+
+    /// Runs `draw` only when `now` differs from what's there.
+    private func when(_ part: String, _ now: String, _ draw: () -> Void) {
+        guard drawn[part] != now else { return }
+        drawn[part] = now
+        draw()
+    }
+
+    func workspaceChanged() {
+        when("theme", "\(theme.layout) \(theme.name)") { gtk_css_provider_load_from_string(css, styles(theme, workspace.settings)) }
+        drawMiddle()
+        placeSides()
+        drawTabs()
+        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets)") { drawSidebar() }
+        for one in splitButtons { gtk_widget_set_visible(one, workspace.session == nil ? 0 : 1) }
+        for one in shareButtons { gtk_widget_set_visible(one, workspace.session.map { !$0.isShared } == true ? 1 : 0) }
+        palette?.refresh()
+        if let noted = workspace.noted { when("notes", "\(noted.id) \(noted.mode) \(noted.notes) \(noted.title) \(opened)") { drawNotes(noted) } }
+        for pane in panes.values { pane.style(theme, workspace.settings) }
+        for (id, pane) in panes where workspace.sessions[id] == nil { pane.drop(); panes[id] = nil }
+        files.values.forEach { $0.draw() }
+        settingsWindow?.draw()
+        let focus = workspace.session?.id ?? ""
+        if focus != lastFocus { lastFocus = focus; focusTerminal() }
+    }
+
+    private var width: Int {
+        var width: gint = 0
+        gtk_window_get_default_size(the(window), &width, nil)
+        let real = gtk_widget_get_width(window)
+        return Int(real > 0 && gtk_window_is_maximized(the(window)) != 0 ? real : width)
+    }
+    /// The room for tabs on the island, between the buttons beside it.
+    private var islandRoom: Int { max(60, width - wide(hopLeft) - wide(hopRight) - 112) }
+    private func wide(_ part: Widget) -> Int { var natural: gint = 0; gtk_widget_measure(part, GTK_ORIENTATION_HORIZONTAL, -1, nil, &natural, nil, nil); return Int(natural) }
+    /// In the middle of what's free, since the window's own buttons are on one side. Open, it's in the middle of the window.
+    private func placeIsland() {
+        let lean = palette == nil ? wide(hopRight) - wide(hopLeft) : 0
+        gtk_widget_set_margin_end(island, gint(max(0, lean))); gtk_widget_set_margin_start(island, gint(max(0, -lean)))
+        gtk_scrolled_window_set_max_content_width(the(chipScroller), gint(palette == nil ? islandRoom : 450))
+    }
+
+    /// Every theme, one press away.
+    private func themeMenu() -> [MenuItem] {
+        func some(_ isDark: Bool) -> [MenuItem] { Theme.all.filter { $0.isDark == isDark }.map { one in .choice(one.name, one.name == theme.name) { [unowned self] in workspace.use(one) } } }
+        return [.item("Layout and Icon…") { [unowned self] in showSettings() }, .heading("Dark")] + some(true) + [.heading("Light")] + some(false)
+    }
+
+    /// Narrow windows keep the terminal usable: the sidebar gives way to the notes.
+    private func placeSides() {
+        let hasNotes = workspace.noted != nil && showsNotes, whole = width
+        let layout = theme.layout
+        let hasRoom = whole - layout.sidebar - (hasNotes ? Look.notes : 0) >= Look.leastTerminal, shows = workspace.settings.showsSidebar && hasRoom
+        func show(_ part: Widget, _ now: Bool) { gtk_widget_set_visible(part, now ? 1 : 0) }
+        show(notesHolder, hasNotes)
+        show(sidebarHolder, layout == .eclipse || layout == .umbra && shows)
+        show(umbraSide, layout == .umbra)
+        show(eclipseSide, layout == .eclipse && shows)
+        show(rail, layout == .eclipse && !shows)
+        show(railToggle, hasRoom)
+        show(umbraTop, layout == .umbra)
+        show(hopTop, layout == .hop)
+        show(doors, !shows)
+        show(doorToggle, hasRoom)
+        for one in hopWords { show(one, whole >= Look.wordyBar) }
+        for one in topWords { show(one, whole >= 900) }
+        if layout == .hop { placeIsland() }
+        show(island, layout == .hop)
+        gtk_widget_set_size_request(sidebarHolder, gint(layout == .eclipse && !shows ? Look.rail : layout.sidebar), -1)
+        let edge = gint(layout == .hop ? Look.gap + 2 : Look.gap)
+        gtk_widget_set_margin_start(body, layout == .hop || layout == .umbra && !shows ? edge : 0)
+        gtk_widget_set_margin_end(body, edge)
+        gtk_widget_set_margin_bottom(body, edge)
+        gtk_widget_set_margin_top(body, layout == .eclipse ? edge : 0)
+    }
+
+    func openNotes() { showsNotes = true }
+
+    func focusTerminal() {
+        Main.after(0.02) { [weak self] in
+            guard let self, palette == nil, let session = workspace.session, let pane = panes[session.id] else { return }
+            gtk_widget_grab_focus(pane.terminal)
+        }
+    }
+
+    /// What a tab is called and pictured by, in every layout.
+    func look(_ index: Int) -> (title: String, icon: String?, isShared: Bool, isSelected: Bool) {
+        let tab = workspace.tabs[index], isShared = (tab.split?.sessions ?? []).contains { workspace.sessions[$0]?.isShared == true }
+        return (workspace.title(tab), isShared ? nil : tab.files != nil ? "folder-symbolic" : workspace.sessions[tab.focused]?.isRemote == true ? "network-server-symbolic" : "utilities-terminal-symbolic", isShared, index == workspace.selected)
+    }
+
+    /// An AI's mark where there's no icon.
+    func picture(_ name: String?, _ size: Int, _ kind: String) -> Widget {
+        guard let name else { let mark = label("✦", "ai", "mark-\(size)"); gtk_label_set_xalign(the(mark), 0.5); return mark }
+        let image = styled(gtk_image_new_from_icon_name(name)!, kind)
+        gtk_image_set_pixel_size(the(image), gint(size))
+        return image
+    }
+
+    func tabMenu(_ index: Int) -> [MenuItem] {
+        let tab = workspace.tabs[index]
+        var items: [MenuItem] = []
+        if let session = workspace.sessions[tab.focused] {
+            items = [
+                .item("Rename…") { [unowned self] in askText("Rename tab", "Leave it empty to go back to its own name.", session.customTitle) { session.customTitle = $0.trimmingCharacters(in: .whitespaces) } },
+                .item(session.isShared ? "Stop AI Access" : "Share with AIs…") { [unowned self] in session.isShared ? session.stopSharing() : workspace.askToShare(session) }, .line,
+                .item("Split Side by Side") { [unowned self] in workspace.select(index); workspace.split(.sideBySide) },
+                .item("Split Top and Bottom") { [unowned self] in workspace.select(index); workspace.split(.stacked) }, .line,
+            ]
+        }
+        let (back, on) = theme.layout == .eclipse ? ("Move Up", "Move Down") : ("Move Left", "Move Right")
+        if index > 0 { items.append(.item(back) { [unowned self] in workspace.move(from: index, to: index - 1) }) }
+        if index < workspace.tabs.count - 1 { items.append(.item(on) { [unowned self] in workspace.move(from: index, to: index + 1) }) }
+        return items + [.item("Close Tab") { [unowned self] in workspace.close(tab: index) }]
+    }
+
+    private func drawTabs() {
+        let layout = theme.layout, all = workspace.tabs.indices.map(look), parts = workspace.tabs.map { workspace.status($0).progress }
+        // On the island every tab says its name while there's room.
+        let count = workspace.tabs.count, isNamed = count * 112 <= islandRoom, longest = min(26, max(6, (islandRoom / max(1, count) - 84) / 8))
+        when("tabs", "\(layout) \(workspace.selected) \(layout == .hop ? "\(isNamed) \(longest)" : "") " + zip(workspace.tabs, all).map { "\($0.id) \($1.title) \($1.isShared)" }.joined(separator: "\n") + (layout == .hop ? "\(parts)" : "")) {
+            for box in [tabs, sideTabs, railTabs, chips] { empty(box) }
+            for (index, look) in all.enumerated() {
+                @MainActor func opens(_ child: Widget, _ classes: String...) -> Widget {
+                    let open = pressable(child, "flat") { [unowned self] in workspace.select(index); focusTerminal() }
+                    for name in classes { gtk_widget_add_css_class(open, name) }
+                    gtk_widget_set_focus_on_click(open, 0)
+                    gtk_widget_set_tooltip_text(open, look.isShared ? "\(look.title): an AI can read this terminal" : look.title)
+                    umbra_call(open, look.isShared ? "\(look.title), shared with AIs" : look.title)
+                    return open
+                }
+                @MainActor func words(_ most: Int, _ least: Int) -> Widget {
+                    let words = label(look.title)
+                    gtk_label_set_max_width_chars(the(words), gint(most))
+                    gtk_label_set_width_chars(the(words), gint(min(look.title.count, least)))
+                    gtk_label_set_ellipsize(the(words), PANGO_ELLIPSIZE_MIDDLE)
+                    return words
+                }
+                @MainActor func options() -> Widget? {
+                    guard look.isSelected else { return nil }
+                    let more = worded(gtk_image_new_from_icon_name("pan-down-symbolic")!, "Tab options", "Rename, split, share or move this tab") { [unowned self] in openMenu($0, tabMenu(index)) }
+                    gtk_widget_set_visible(more.words, 0)
+                    gtk_widget_set_valign(more.button, GTK_ALIGN_CENTER)
+                    return styled(more.button, "small", "options")
+                }
+                @MainActor func close() -> Widget { let one = styled(icon("window-close-symbolic", "Close this tab") { [unowned self] in workspace.close(tab: index) }, "small"); gtk_widget_set_valign(one, GTK_ALIGN_CENTER); return one }
+                @MainActor func put(_ whole: Widget, _ box: Widget) { gtk_widget_add_css_class(whole, look.isSelected ? "chosen" : "other"); onMenu(whole) { [unowned self] in tabMenu(index) }; add(whole, to: box) }
+                let kind = look.isSelected ? "accent" : "muted"
+                switch layout {
+                case .umbra: put(styled(row(0, opens(row(6, picture(look.icon, 13, kind), words(24, 16)), "tab-name"), options(), close()), "tab"), tabs)
+                case .eclipse:
+                    put(styled(row(0, grows(opens(row(12, picture(look.icon, 15, kind), grows(words(20, 4))), "tab-name")), options(), close()), "tab", "tall"), sideTabs)
+                    put(styled(row(0, opens(picture(look.icon, 16, kind), "rail-tab")), "tab", "narrow"), railTabs)
+                case .hop:
+                    let part = parts[index].map { part in let one = label("\(Int(part * 100))%", "ai", "detail"); gtk_label_set_ellipsize(the(one), PANGO_ELLIPSIZE_NONE); return one }
+                    let hasName = isNamed || look.isSelected, name = hasName ? words(longest, min(look.title.count, longest)) : nil
+                    if let name { gtk_label_set_ellipsize(the(name), PANGO_ELLIPSIZE_END) }
+                    put(styled(row(0, opens(row(7, picture(look.icon, 14, kind), name, part), "chip-open"), options(), hasName ? close() : nil), "chip", hasName ? "named" : "bare"), chips)
+                }
+            }
+        }
+    }
+
+    private func drawMiddle() {
+        for (id, page) in pages where !workspace.tabs.contains(where: { $0.id == id }) {
+            takeApart(page.page)
+            gtk_stack_remove(the(middle), page.page)
+            pages[id] = nil
+            files[id] = nil
+        }
+        guard let tab = workspace.tab else { return }
+        let shape = tab.split.map { "\($0)" } ?? "files"
+        if pages[tab.id]?.shape != shape {
+            if let old = pages[tab.id] { takeApart(old.page); gtk_stack_remove(the(middle), old.page) }
+            let page = row(0)
+            if let browser = tab.files {
+                let view = FilesView(browser, self)
+                files[tab.id] = view
+                add(grows(view.root, down: true), to: page)
+            } else if let split = tab.split { add(grows(build(split), down: true), to: page) }
+            gtk_stack_add_child(the(middle), page)
+            pages[tab.id] = (shape, page)
+        }
+        gtk_stack_set_visible_child(the(middle), pages[tab.id]!.page)
+        let sessions = tab.split?.sessions ?? []
+        for id in sessions { panes[id]?.mark(isFocused: tab.focused == id, isAlone: sessions.count == 1, showsNotes: showsNotes) }
+    }
+
+    private func build(_ split: Split) -> Widget {
+        switch split {
+        case .one(let id):
+            guard let session = workspace.sessions[id] else { return row() }
+            let pane = panes[id] ?? TerminalPane(session, self)
+            panes[id] = pane
+            pane.style(theme, workspace.settings)
+            return pane.root
+        case .two(let axis, let a, let b):
+            let paned = gtk_paned_new(axis == .sideBySide ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL)!
+            gtk_paned_set_start_child(the(paned), grows(build(a), down: true))
+            gtk_paned_set_end_child(the(paned), grows(build(b), down: true))
+            gtk_paned_set_wide_handle(the(paned), 1)
+            for set in [gtk_paned_set_shrink_start_child, gtk_paned_set_shrink_end_child] { set(the(paned), 0) }
+            return paned
+        }
+    }
+
+    /// Lets go of the terminals inside before the splits round them are thrown away.
+    private func takeApart(_ widget: Widget) {
+        if panes.values.contains(where: { $0.root == widget }) { return }
+        if g_type_check_instance_is_a(UnsafeMutableRawPointer(widget).assumingMemoryBound(to: GTypeInstance.self), gtk_paned_get_type()) != 0 {
+            for (get, set) in [(gtk_paned_get_start_child, gtk_paned_set_start_child), (gtk_paned_get_end_child, gtk_paned_set_end_child)] {
+                if let child = get(the(widget)) { takeApart(child); set(the(widget), nil) }
+            }
+        } else if g_type_check_instance_is_a(UnsafeMutableRawPointer(widget).assumingMemoryBound(to: GTypeInstance.self), gtk_box_get_type()) != 0 {
+            while let child = gtk_widget_get_first_child(widget) { takeApart(child); gtk_box_remove(the(widget), child) }
+        }
+    }
+
+    // MARK: Sidebar
+
+    private func drawSidebar() {
+        for box in [sidebar, eclipsePlaces, railPlaces, tiles] { while let child = gtk_widget_get_first_child(box) { gtk_widget_unparent(child) } }
+        switch theme.layout {
+        case .umbra: drawPlaces(sidebar)
+        case .eclipse:
+            drawPlaces(eclipsePlaces, devices: false)
+            for (index, device) in workspace.devices.enumerated() {
+                func tile(_ child: Widget, _ size: String) -> Widget {
+                    gtk_widget_set_valign(child, GTK_ALIGN_CENTER)
+                    let one = gtk_button_new()!, held = UInt(bitPattern: one)
+                    gtk_button_set_child(the(one), child)
+                    _ = styled(one, "device", size)
+                    on(one, "clicked") { [unowned self] in openMenu(Widget(bitPattern: held)!, deviceMenu(device)) }
+                    gtk_widget_set_focus_on_click(one, 0)
+                    umbra_call(one, device.name)
+                    gtk_widget_set_tooltip_text(one, "\(device.name): \(device.isMe ? "this \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline")")
+                    onMenu(one) { [unowned self] in deviceMenu(device) }
+                    return one
+                }
+                let name = label(device.name, device.isOnline ? "lit" : "muted", "tiny")
+                gtk_label_set_xalign(the(name), 0.5)
+                gtk_label_set_max_width_chars(the(name), 9)
+                gtk_grid_attach(the(tiles), tile(column(5, picture(Self.deviceIcon(device), 18, device.isOnline ? "accent" : "muted"), name), "wide"), gint(index % 3), gint(index / 3), 1, 1)
+                add(tile(picture(Self.deviceIcon(device), 16, device.isOnline ? "accent" : "muted"), "narrow"), to: railPlaces)
+            }
+            if !workspace.isTailscaleOn { gtk_grid_attach(the(tiles), label("Turn on Tailscale to see your devices here.", "muted", "detail", wraps: true), 0, 0, 3, 1) }
+        case .hop: break
+        }
+    }
+
+    static func deviceIcon(_ device: Device) -> String { ["iOS", "android"].contains(device.system) ? "phone-symbolic" : device.system == "linux" ? "network-server-symbolic" : "computer-symbolic" }
+
+    func browse(_ device: Device) { workspace.openFiles(device.takesSSH ? .device(device.target(workspace.config), name: device.name) : .phone(device)) }
+    func go(_ device: Device) { if device.isMe { workspace.newTab(.local(folder: nil)) } else if device.takesSSH { workspace.open(device) } else { browse(device) } }
+    private func deviceMenu(_ device: Device) -> [MenuItem] {
+        var items: [MenuItem] = []
+        if device.isMe { items.append(.item("New Terminal") { [unowned self] in workspace.newTab(.local(folder: nil)) }) } else {
+            if device.takesSSH { items.append(.item("Open Terminal") { [unowned self] in workspace.open(device) }) }
+            items.append(.item(device.takesSSH ? "Browse Files" : "Send Files…") { [unowned self] in browse(device) })
+        }
+        return items + [.item("Copy Address") { [unowned self] in copyText(device.address, from: window) }]
+    }
+
+    /// Something a place can do, on a button of its own.
+    typealias Door = (title: String, help: String, run: @MainActor () -> Void)
+
+    /// Your devices, saved hosts and snippets. Each layout shows them in its own place. `used` is called once something there has been.
+    func drawPlaces(_ sidebar: Widget, devices: Bool = true, hosts: Bool = true, snippets: Bool = true, isRoomy: Bool = false, used: @escaping @MainActor () -> Void = {}) {
+        func heading(_ title: String, _ new: (@MainActor () -> Void)? = nil) {
+            let head = row(0, grows(label(title, "heading")), new.map { run in styled(button("+ Add", "flat", "door", run: run), "bare") })
+            gtk_widget_set_margin_start(head, 10); gtk_widget_set_margin_end(head, 4)
+            gtk_widget_set_margin_top(head, 14); gtk_widget_set_margin_bottom(head, 4)
+            add(head, to: sidebar)
+        }
+        func note(_ text: String) { add(pads(label(text, "muted", wraps: true), 10, 3), to: sidebar) }
+        func item(_ picture: String, _ title: String, _ detail: String, isLit: Bool = true, sides: [Door], _ run: @escaping @MainActor () -> Void, menu: @escaping @MainActor () -> [MenuItem]) {
+            let image = styled(gtk_image_new_from_icon_name(picture)!, isLit ? "accent" : "muted")
+            let words = column(0, label(title, isLit ? "lit" : "muted"), label(detail, "muted", "detail"))
+            gtk_widget_set_valign(words, GTK_ALIGN_CENTER)
+            let open = grows(pressable(row(10, image, words), "flat", "side-open", run: run))
+            gtk_widget_set_focus_on_click(open, 0)
+            let whole = styled(row(5, open), "side-item")
+            // Roomy lists say what pressing the name does, too.
+            for door in (isRoomy ? sides : sides.filter { $0.title != "Terminal" }) {
+                let one = button(door.title, "door", run: door.run)
+                gtk_widget_set_tooltip_text(one, door.help)
+                gtk_widget_set_focus_on_click(one, 0)
+                umbra_call(one, "\(door.title): \(title)")
+                gtk_widget_set_valign(one, GTK_ALIGN_CENTER)
+                add(one, to: whole)
+            }
+            onMenu(whole, menu)
+            add(whole, to: sidebar)
+        }
+        if devices {
+            heading("Your devices")
+            if !workspace.isTailscaleOn { note("Turn on Tailscale to see your devices here.") }
+            for device in workspace.devices {
+                let words = device.isMe ? "This \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline"
+                let browses: @MainActor () -> Void = { [unowned self] in browse(device); used() }
+                let opens: @MainActor () -> Void = { [unowned self] in go(device); used() }
+                var sides: [Door] = device.isMe || device.takesSSH ? [("Terminal", "Open a terminal on it", opens)] : []
+                if !device.isMe { sides.append(device.takesSSH ? ("Files", "Browse its files", browses) : ("Send", "Send it files", browses)) }
+                item(Self.deviceIcon(device), device.name, words, isLit: device.isOnline, sides: sides, { [unowned self] in go(device); used() }) { [unowned self] in deviceMenu(device) }
+            }
+        }
+        if hosts { drawHosts() }
+        if snippets { drawSnippets() }
+        func drawHosts() {
+        heading("Hosts") { [unowned self] in edit(host: nil) }
+        if workspace.hosts.isEmpty { note("Save other computers you connect to.") }
+        for host in workspace.hosts {
+            let browse: @MainActor () -> Void = { [unowned self] in workspace.openFiles(.device(SSHTarget(host), name: host.name)); used() }
+            item("network-server-symbolic", host.name, SSHTarget(host).label, sides: [("Terminal", "Open a terminal on it", { [unowned self] in workspace.open(host); used() }), ("Files", "Browse its files", browse)], { [unowned self] in workspace.open(host); used() }) { [
+                .item("Open Terminal") { [unowned self] in workspace.open(host) },
+                .item("Browse Files", browse),
+                .item("Edit…") { [unowned self] in edit(host: host) }, .line,
+                .item("Delete…") { [unowned self] in confirm("Delete “\(host.name)”?", "Only the saved entry goes. Nothing changes on that computer.", yes: "Delete") { [unowned self] in workspace.delete(host) } },
+            ] }
+        }
+        }
+        func drawSnippets() {
+        heading("Snippets") { [unowned self] in edit(snippet: nil) }
+        if workspace.snippets.isEmpty { note("Keep commands you use often.") }
+        for snippet in workspace.snippets {
+            item(snippet.runs ? "media-playback-start-symbolic" : "insert-text-symbolic", snippet.name, snippet.command.replacingOccurrences(of: "\n", with: " ⏎ "), sides: [("Edit", "Change this snippet", { [unowned self] in edit(snippet: snippet) })], { [unowned self] in workspace.use(snippet); focusTerminal(); used() }) { [
+                .item("Edit…") { [unowned self] in edit(snippet: snippet) },
+                .item("Delete…") { [unowned self] in confirm("Delete “\(snippet.name)”?", "This can't be undone.", yes: "Delete") { [unowned self] in workspace.delete(snippet) } },
+            ] }
+        }
+        }
+    }
+
+    // MARK: Notes
+
+    /// `Code` in its own font, and nothing else: an AI's words can't make links here.
+    private func written(_ text: String) -> String {
+        let parts = text.components(separatedBy: "`")
+        return parts.enumerated().map { index, part in
+            index % 2 == 1 ? index < parts.count - 1 ? "<tt>\(escaped(part))</tt>" : "`" + escaped(part) : escaped(part)
+        }.joined()
+    }
+
+    private func drawNotes(_ session: Session) {
+        empty(notes)
+        let now = session.notes, current = now.steps.first { $0.status == .running }?.id ?? now.steps.first { $0.status == .todo }?.id
+        func mode(_ title: String, _ mode: AIMode) -> Widget {
+            let part = grows(button(title, mode == .run ? "run" : "recommend") { [unowned self] in
+                guard mode != session.mode else { return }
+                guard mode == .run else { session.mode = .recommend; return }
+                confirm("Let AIs run commands in “\(session.title)”?", "They can run anything you could here, without asking first. Umbra still shows every command in the notes. Switch back or press Stop at any time.", yes: "Allow") { session.mode = .run }
+            })
+            gtk_widget_set_focus_on_click(part, 0)
+            return session.mode == mode ? styled(part, "on") : part
+        }
+        let modes = styled(row(2, mode("Recommend", .recommend), mode("Run", .run)), "modes")
+        gtk_box_set_homogeneous(the(modes), 1)
+        let hide = icon("sidebar-show-right-symbolic", "Hide the notes (F10)") { [unowned self] in showsNotes = false }
+        add(pads(column(10,
+            row(6, grows(label(now.author.isEmpty ? session.openedBy ?? "Notes" : "Notes from \(now.author)", "title")), hide),
+            modes,
+            label(session.mode == .run ? "AIs run commands here by themselves." : "Nothing runs until you press Run.", "muted", "detail", wraps: true)), 14, 9), to: notes)
+        add(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL)!, to: notes)
+        let list = pads(column(0), 14)
+        if now.summary.isEmpty && now.steps.isEmpty { add(label("Ask an AI that's connected to Umbra, such as Claude Code, for help with this terminal. What it suggests appears here.", "muted", wraps: true), to: list) }
+        if !now.summary.isEmpty {
+            let summary = label(written(now.summary), wraps: true, selectable: true, markup: true)
+            gtk_widget_set_margin_bottom(summary, 16)
+            add(summary, to: list)
+        }
+        for (index, step) in now.steps.enumerated() { add(line(step, session, isNow: step.id == current, isLast: index == now.steps.count - 1), to: list) }
+        add(grows(scrolls(list), down: true), to: notes)
+    }
+
+    /// One step on the path, which is lit as far as you've come.
+    private func line(_ step: Step, _ session: Session, isNow: Bool, isLast: Bool) -> Widget {
+        let isBehind = ![.todo, .running].contains(step.status), key = session.id + step.id
+        let (look, says): (String, String) = switch step.status {
+        case .todo: isNow ? ("now", "Next") : ("later", "Later")
+        case .running: ("now", "Running")
+        case .ran: ("ran", step.byAI ? "Ran by the AI" : "Ran")
+        case .done: ("done", "Done")
+        case .failed: ("failed", "Failed")
+        case .skipped: ("skipped", "Skipped")
+        }
+        let mark = styled(row(0, ["done", "failed"].contains(look) ? grows(gtk_image_new_from_icon_name(look == "done" ? "object-select-symbolic" : "window-close-symbolic")!) : nil), "mark", look)
+        gtk_widget_set_halign(mark, GTK_ALIGN_CENTER)
+        gtk_widget_set_tooltip_text(mark, says)
+        let rail = column(3, mark)
+        gtk_widget_set_size_request(rail, 16, -1)
+        if !isLast {
+            let path = grows(styled(row(), "path", isBehind ? "lit" : "ahead"), across: false, down: true)
+            gtk_widget_set_halign(path, GTK_ALIGN_CENTER)
+            add(path, to: rail)
+        }
+        let content: Widget
+        if isNow || opened.contains(key) {
+            let running = step.status == .running
+            let run = running ? styled(label(step.byAI ? "Running, started by the AI" : "Running", "detail"), "ai") : button(isBehind ? "Run Again" : "Run", isNow ? "main" : "plain", "compact") { [unowned self] in self.run(step, session) }
+            content = column(7,
+                styled(label(step.command, "code", wraps: true, selectable: true), "command"),
+                step.risk.map { label("⚠ \($0)", "warning", "detail") },
+                step.why.isEmpty ? nil : label(written(step.why), "muted", "detail", wraps: true, selectable: true, markup: true),
+                row(6, run, button("Copy", "plain", "compact") { [unowned self] in copyText(step.command, from: window) }, grows(row()),
+                    step.status == .todo ? button("Skip", "flat", "compact") { session.setStatus(step: step.id, .skipped) } : nil))
+        } else {
+            let command = label(step.command.replacingOccurrences(of: "\n", with: " ⏎ "), "code", isBehind ? "muted" : "lit", step.status == .skipped ? "struck" : "plain")
+            let why = step.why.isEmpty ? nil : label(written(step.why), "muted", "detail", wraps: true, markup: true)
+            content = pressable(column(2, row(6, command, step.risk != nil && !isBehind ? label("⚠", "warning") : nil), why), "flat", "step") { [unowned self] in opened.insert(key); workspaceChanged() }
+            gtk_widget_set_tooltip_text(content, "Show this step")
+        }
+        if !isLast { gtk_widget_set_margin_bottom(content, 16) }
+        // Said here, or the parts that stretch inside would stretch the whole list.
+        for (part, across) in [(rail, 0), (content, 1)] { gtk_widget_set_hexpand(part, gint(across)); gtk_widget_set_vexpand(part, 0) }
+        let whole = row(10, rail, content)
+        gtk_widget_set_vexpand(whole, 0)
+        return whole
+    }
+
+    private func run(_ step: Step, _ session: Session) {
+        do { try session.run(step: step.id) } catch Session.RunProblem.busy {
+            confirm("Another program is running", "“\(step.command)” would be typed into it, not run by your shell.", yes: "Type It Anyway") { try? session.run(step: step.id, anyway: true) }
+        } catch { tell("Umbra couldn't run that", error.localizedDescription) }
+        focusTerminal()
+    }
+
+    // MARK: Palette and find
+
+    func showPalette(_ page: Palette.Page = .home) {
+        if palette != nil { return hidePalette() }
+        let new = Palette(self, page)
+        palette = new
+        gtk_overlay_add_overlay(the(overlay), new.dim)
+        if theme.layout == .hop {
+            // Over the dimmed window, not under it.
+            g_object_ref(island)
+            gtk_overlay_remove_overlay(the(overlay), island)
+            gtk_overlay_add_overlay(the(overlay), island)
+            g_object_unref(island)
+            add(new.root, to: island)
+            gtk_widget_add_css_class(island, "open")
+            placeIsland()
+        } else { gtk_overlay_add_overlay(the(overlay), new.root) }
+        gtk_widget_grab_focus(new.entry)
+    }
+
+    func hidePalette() {
+        guard let old = palette else { return }
+        palette = nil
+        gtk_widget_remove_css_class(island, "open")
+        placeIsland()
+        Main.after(0) { [weak self] in
+            guard let self else { return }
+            if gtk_widget_get_parent(old.root) == island { gtk_box_remove(the(island), old.root) } else { gtk_overlay_remove_overlay(the(overlay), old.root) }
+            gtk_overlay_remove_overlay(the(overlay), old.dim)
+            focusTerminal()
+        }
+    }
+
+    func showFind() {
+        guard workspace.session != nil else { return }
+        if finder != nil { return hideFind() }
+        let entry = gtk_search_entry_new()!
+        func go(_ back: Bool) {
+            guard let pane = workspace.session.flatMap({ panes[$0.id] }) else { return }
+            if umbra_search(the(pane.terminal), text(of: entry)) != 0 { _ = back ? vte_terminal_search_find_previous(the(pane.terminal)) : vte_terminal_search_find_next(the(pane.terminal)) }
+        }
+        on(entry, "search-changed") { go(true) }
+        on(entry, "activate") { go(true) }
+        on(entry, "previous-match") { go(true) }
+        on(entry, "next-match") { go(false) }
+        on(entry, "stop-search") { [unowned self] in hideFind() }
+        let bar = styled(row(4, entry, icon("go-up-symbolic", "Earlier (Return)") { go(true) }, icon("go-down-symbolic", "Later") { go(false) }, icon("window-close-symbolic", "Close (Escape)") { [unowned self] in hideFind() }), "floating", "finder")
+        gtk_widget_set_halign(bar, GTK_ALIGN_END)
+        gtk_widget_set_valign(bar, GTK_ALIGN_START)
+        gtk_overlay_add_overlay(the(overlay), pads(bar, 18, Look.topBar + 8))
+        gtk_widget_grab_focus(entry)
+        finder = bar
+    }
+
+    private func hideFind() {
+        guard let old = finder else { return }
+        finder = nil
+        Main.after(0) { [weak self] in if let self { gtk_overlay_remove_overlay(the(overlay), old); focusTerminal() } }
+    }
+
+    // MARK: Keys
+
+    private func press(_ key: guint, _ state: guint) -> Bool {
+        let shift = state & GDK_SHIFT_MASK.rawValue != 0, control = state & GDK_CONTROL_MASK.rawValue != 0, alt = state & GDK_ALT_MASK.rawValue != 0
+        let code = Int32(gdk_keyval_to_lower(key))
+        if palette != nil { return palette!.press(code) }
+        let pane = workspace.session.flatMap { panes[$0.id] }
+        let inTerminal = pane.map { gtk_window_get_focus(the(window)) == $0.terminal } ?? false
+        switch (control, shift, alt) {
+        case (true, true, false):
+            switch code {
+            case GDK_KEY_t: workspace.newTab()
+            case GDK_KEY_d: workspace.split(.sideBySide)
+            case GDK_KEY_s: workspace.split(.stacked)
+            case GDK_KEY_w: workspace.close()
+            case GDK_KEY_p: showPalette()
+            case GDK_KEY_e: workspace.openFiles()
+            case GDK_KEY_f: showFind()
+            case GDK_KEY_n: edit(host: nil)
+            case GDK_KEY_a: if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) }
+            case GDK_KEY_k where inTerminal: vte_terminal_reset(the(pane!.terminal), 0, 1); workspace.session?.send(Data([12]))
+            case GDK_KEY_c where inTerminal: vte_terminal_copy_clipboard_format(the(pane!.terminal), VTE_FORMAT_TEXT)
+            case GDK_KEY_v where inTerminal: vte_terminal_paste_clipboard(the(pane!.terminal))
+            case GDK_KEY_Left where inTerminal: workspace.focusNext(-1)
+            case GDK_KEY_Right where inTerminal: workspace.focusNext(1)
+            case GDK_KEY_plus, GDK_KEY_equal: size(1)
+            default: return false
+            }
+        case (true, false, false):
+            switch code {
+            case GDK_KEY_Page_Down: workspace.selectNext(1)
+            case GDK_KEY_Page_Up: workspace.selectNext(-1)
+            case GDK_KEY_comma: showSettings()
+            case GDK_KEY_plus, GDK_KEY_equal, GDK_KEY_KP_Add: size(1)
+            case GDK_KEY_minus, GDK_KEY_KP_Subtract: size(-1)
+            case GDK_KEY_0: workspace.settings.fontSize = Preferences().fontSize
+            default: return false
+            }
+        case (false, false, true) where (GDK_KEY_1...GDK_KEY_9).contains(code): workspace.select(code == GDK_KEY_9 ? workspace.tabs.count - 1 : Int(code - GDK_KEY_1))
+        case (false, false, false) where code == GDK_KEY_F9: workspace.settings.showsSidebar.toggle()
+        case (false, false, false) where code == GDK_KEY_F10: showsNotes.toggle()
+        default: return false
+        }
+        return true
+    }
+
+    private func size(_ step: Double) { workspace.settings.fontSize = min(40, max(6, workspace.settings.fontSize + step)) }
+
+    // MARK: Asked by the workspace
+
+    func showSettings() { if settingsWindow == nil { settingsWindow = SettingsWindow(self) { [weak self] in self?.settingsWindow = nil } } else { settingsWindow?.present() } }
+    func edit(host: SavedHost?) { HostEditor.show(self, host) }
+    func edit(snippet: Snippet?) { SnippetEditor.show(self, snippet) }
+    func tell(_ title: String, _ words: String) { ask(window, title, words, ["OK"]) { _ in } }
+    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(window, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
+    func closeWindow() { agreed = true; gtk_window_close(the(window)) }
+
+    func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) {
+        let entry = gtk_entry_new()!
+        set(entry, start)
+        dialog(title, [words.isEmpty ? nil : label(words, "muted", wraps: true), entry], yes: "OK") { then(text(of: entry)); return nil }
+        gtk_widget_grab_focus(entry)
+    }
+
+    /// A small window with Cancel and one other button. `save` answers with what's wrong, or nil when done.
+    func dialog(_ title: String, _ parts: [Widget?], yes: String, save: @escaping @MainActor () -> String?) {
+        let box = gtk_window_new()!
+        gtk_window_set_title(the(box), title)
+        gtk_window_set_titlebar(the(box), gtk_header_bar_new())
+        gtk_window_set_transient_for(the(box), the(window))
+        gtk_window_set_modal(the(box), 1)
+        gtk_window_set_resizable(the(box), 0)
+        let problem = label("", "bad", wraps: true)
+        gtk_widget_set_visible(problem, 0)
+        let accept = button(yes, "main") {
+            guard let wrong = save() else { return gtk_window_destroy(the(box)) }
+            gtk_label_set_text(the(problem), wrong)
+            gtk_widget_set_visible(problem, 1)
+        }
+        let all = pads(column(12), 20)
+        gtk_widget_set_size_request(all, 420, -1)
+        for part in parts { if let part { add(part, to: all) } }
+        add(problem, to: all)
+        add(row(8, grows(row()), button("Cancel", "plain") { gtk_window_destroy(the(box)) }, accept), to: all)
+        gtk_window_set_child(the(box), all)
+        gtk_window_set_default_widget(the(box), accept)
+        func enter(_ widget: Widget) {
+            if g_type_check_instance_is_a(UnsafeMutableRawPointer(widget).assumingMemoryBound(to: GTypeInstance.self), gtk_entry_get_type()) != 0 { gtk_entry_set_activates_default(the(widget), 1) }
+            var child = gtk_widget_get_first_child(widget)
+            while let one = child { enter(one); child = gtk_widget_get_next_sibling(one) }
+        }
+        enter(all)
+        let keys = gtk_shortcut_controller_new()!
+        gtk_shortcut_controller_add_shortcut(keys, gtk_shortcut_new(gtk_keyval_trigger_new(guint(GDK_KEY_Escape), GdkModifierType(rawValue: 0)), gtk_named_action_new("window.close")))
+        gtk_widget_add_controller(box, keys)
+        gtk_window_present(the(box))
+    }
+
+    fileprivate func mayClose() -> Bool {
+        let busy = workspace.sessions.values.filter(\.isBusy).count
+        guard !agreed, busy > 0 else { return true }
+        confirm("Close Umbra?", busy == 1 ? "A terminal is still busy or connected. It will be closed." : "\(busy) terminals are still busy or connected. They will be closed.", yes: "Close") { [unowned self] in closeWindow() }
+        return false
+    }
+}
+
+/// The window's close button asks first when something is running.
+@MainActor private func g_signal_connect_close(_ window: Widget, _ owner: AppWindow) {
+    let ask: @convention(c) (gpointer?, gpointer?) -> gboolean = { _, data in
+        MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().mayClose() ? 0 : 1 }
+    }
+    g_signal_connect_data(window, "close-request", unsafeBitCast(ask, to: GCallback.self), Unmanaged.passUnretained(owner).toOpaque(), nil, GConnectFlags(rawValue: 0))
+}

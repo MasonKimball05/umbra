@@ -1,0 +1,209 @@
+import AppKit
+import SwiftTerm
+import SwiftUI
+import UmbraCore
+
+// SwiftUI has types with these names too.
+typealias Tab = UmbraCore.Tab
+typealias Axis = UmbraCore.Axis
+typealias Layout = UmbraCore.Layout
+
+/// The window's side of the workspace: what's showing, and the terminals' views.
+@MainActor final class AppModel: ObservableObject, WorkspaceWindow {
+    let workspace: Workspace
+    @Published var showsPalette = false { didSet {
+        guard showsPalette else { return focusTerminal() }
+        // At once: what's typed before the palette is up must never reach the shell.
+        if let session = workspace.session, let window = views[session.id]?.window { window.makeFirstResponder(nil) }
+    } }
+    /// What the island opens at.
+    @Published var islandPage = Island.Page.home
+    @Published var showsNotes = true
+    @Published var hostSheet: SavedHost?
+    @Published var snippetSheet: Snippet?
+    @Published var windowIsKey = true
+    @Published private var systemIsDark = AppModel.isDark
+    var openSettings: () -> Void = {}
+    var close: () -> Void = {}
+    private var views: [String: TerminalPane] = [:]
+    private var lastFocus = ""
+    private var watcher: NSObjectProtocol?
+
+    init(_ workspace: Workspace) {
+        self.workspace = workspace
+        watcher = DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in
+            // The setting is only written a moment after the message.
+            Main.after(0.2) { self?.systemIsDark = AppModel.isDark; self?.restyle() }
+        }
+    }
+
+    private static var isDark: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
+    var theme: Theme { workspace.settings.theme(systemIsDark: systemIsDark) }
+
+    func view(_ session: Session) -> TerminalPane {
+        if let view = views[session.id] { return view }
+        let view = TerminalPane(session, workspace)
+        view.style(theme, workspace.settings)
+        views[session.id] = view
+        return view
+    }
+
+    private func restyle() { for view in views.values { view.style(theme, workspace.settings) } }
+
+    func focusTerminal() {
+        Main.after(0.03) { [weak self] in
+            guard let self, !showsPalette, let session = workspace.session, let view = views[session.id], let window = view.window else { return }
+            window.makeFirstResponder(view.terminal)
+        }
+    }
+
+    func workspaceChanged() {
+        objectWillChange.send()
+        for id in views.keys where workspace.sessions[id] == nil { views.removeValue(forKey: id) }
+        restyle()
+        let focus = workspace.session?.id ?? ""
+        if focus != lastFocus { lastFocus = focus; focusTerminal() }
+    }
+
+    func find(_ action: NSFindPanelAction) {
+        guard let session = workspace.session, let view = views[session.id] else { return }
+        let item = NSMenuItem()
+        item.tag = Int(action.rawValue)
+        view.terminal.performFindPanelAction(item)
+    }
+
+    /// Keeps the line you're on, as Terminal does.
+    func clear() {
+        guard let session = workspace.session, let view = views[session.id] else { return }
+        view.terminal.feed(text: "\u{1b}[3J")
+        session.send(Data([12]))
+    }
+
+    func go(_ device: Device) { if device.isMe { workspace.newTab(.local(folder: nil)) } else if device.takesSSH { workspace.open(device) } else { files(device) } }
+    func files(_ device: Device) { workspace.openFiles(device.takesSSH ? .device(device.target(workspace.config), name: device.name) : .phone(device)) }
+
+    func openIsland(_ page: Island.Page) { islandPage = page; showsPalette = true }
+    func showFind() { find(.showFindPanel) }
+    func showSettings() { openSettings() }
+    func edit(host: SavedHost?) { hostSheet = host ?? SavedHost(name: "", address: "") }
+    func edit(snippet: Snippet?) { snippetSheet = snippet ?? Snippet(name: "", command: "") }
+    func closeWindow() { close() }
+
+    func tell(_ title: String, _ words: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = words
+        show(alert) { _ in }
+    }
+
+    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = words
+        // Return alone never agrees to something that can't be taken back.
+        let agree = alert.addButton(withTitle: yes)
+        agree.keyEquivalent = ""
+        agree.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        show(alert) { if $0 == .alertFirstButtonReturn { then() } }
+    }
+
+    func show(_ alert: NSAlert, _ then: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
+        guard let window = NSApp.windows.first(where: { $0.title == "Umbra" && $0.isVisible }) else { return then(alert.runModal()) }
+        alert.beginSheetModal(for: window) { answer in MainActor.assumeIsolated { then(answer) } }
+    }
+}
+
+/// One terminal on screen. It outlives the views round it, so switching tabs or splitting never redraws the shell.
+final class TerminalPane: NSView, TerminalViewDelegate {
+    let terminal: TerminalView
+    private let session: Session
+    private weak var workspace: Workspace?
+    private var grid = (80, 25)
+    private var styled = ""
+
+    init(_ session: Session, _ workspace: Workspace) {
+        self.session = session
+        self.workspace = workspace
+        terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 100, height: 60))
+        super.init(frame: .zero)
+        terminal.terminalDelegate = self
+        terminal.changeScrollback(10000)
+        addSubview(terminal)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let room = bounds.insetBy(dx: 8, dy: 6)
+        // A view being moved between tabs has no size for a moment; the shell shouldn't hear of it.
+        guard room.width > 40, room.height > 30 else { return }
+        if terminal.frame != room { terminal.frame = room }
+        // Only now: what it printed while out of sight would wrap to the wrong width.
+        if session.output == nil { session.output = { [weak self] data in self?.terminal.feed(byteArray: [UInt8](data)[...]) } }
+        session.appear(columns: grid.0, rows: grid.1)
+    }
+
+    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(terminal) }
+
+    func style(_ theme: Theme, _ settings: Preferences) {
+        let now = "\(theme.name) \(settings.fontName) \(settings.fontSize)"
+        guard now != styled else { return }
+        styled = now
+        let size = CGFloat(settings.fontSize)
+        terminal.font = (settings.fontName.isEmpty ? nil : NSFont(name: settings.fontName, size: size)) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+        terminal.nativeBackgroundColor = theme.background.native
+        terminal.nativeForegroundColor = theme.text.native
+        terminal.caretColor = theme.accent.native
+        terminal.selectedTextBackgroundColor = theme.selection.native
+        terminal.selectedTextForegroundColor = theme.text.native
+        terminal.installColors(theme.ansi.map { SwiftTerm.Color(red8: UInt16($0.red), green8: UInt16($0.green), blue8: UInt16($0.blue)) })
+        terminal.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+        layer?.backgroundColor = theme.background.native.cgColor
+        // The terminal draws on the screen's own beat, which stops while the window is covered.
+        Main.after(0) { [terminal] in
+            terminal.needsDisplay = true
+            terminal.display()
+        }
+    }
+
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { session.send(Data(data)) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { grid = (newCols, newRows); if superview != nil, bounds.width > 56 { session.appear(columns: newCols, rows: newRows) } }
+    func setTerminalTitle(source: TerminalView, title: String) { session.programTitle = String(title.prefix(200)) }
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func scrolled(source: TerminalView, position: Double) {}
+    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+    func progressReport(source: TerminalView, report: Terminal.ProgressReport) {}
+    func notification(source: TerminalView, title: String, body: String) {}
+    func bell(source: TerminalView) { NSSound.beep() }
+
+    /// A program, even one on another computer, may put text on the clipboard, as in other terminals, but never read it.
+    func clipboardCopy(source: TerminalView, content: Data) {
+        guard let text = String(data: content, encoding: .utf8), !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+    func clipboardRead(source: TerminalView) -> Data? { nil }
+
+    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        requestOpenLink(source: source, request: TerminalLinkRequest(link: link, params: params, isExplicit: true))
+    }
+
+    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+        guard let url = URL(string: request.link), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else { return }
+        // A program can show one address and link to another, so say where it really goes.
+        if request.isExplicit {
+            workspace?.window?.confirm("Open this link?", String(request.link.prefix(500)), yes: "Open") { NSWorkspace.shared.open(url) }
+        } else { NSWorkspace.shared.open(url) }
+    }
+}
+
+extension RGB {
+    var native: NSColor { NSColor(srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255, blue: CGFloat(blue) / 255, alpha: 1) }
+    var color: SwiftUI.Color { SwiftUI.Color(nsColor: native) }
+}

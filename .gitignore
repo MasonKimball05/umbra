@@ -1,0 +1,8 @@
+.build/
+dist/
+spikes/
+.DS_Store
+CLAUDE.md
+AGENTS.md
+QWEN.md
+*.local.md

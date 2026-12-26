@@ -1,0 +1,23 @@
+import CGtk
+import Foundation
+import UmbraCore
+
+private final class Work { let run: @Sendable () -> Void; init(_ run: @escaping @Sendable () -> Void) { self.run = run } }
+
+// GTK runs its own loop, so work for the window's thread goes through it.
+Main.post = { run in
+    g_idle_add_full(G_PRIORITY_DEFAULT, { data in
+        Unmanaged<Work>.fromOpaque(data!).takeRetainedValue().run()
+        return 0
+    }, Unmanaged.passRetained(Work(run)).toOpaque(), nil)
+}
+
+// A copy for testing, with its own folder, runs beside the real one.
+let app = umbra_app("com.masonkimball.Umbra", ProcessInfo.processInfo.environment["UMBRA_HOME"] == nil ? 0 : 1)!
+var window: AppWindow?
+on(app, "activate") {
+    if let window { return window.present() }
+    window = AppWindow(app)
+}
+on(app, "shutdown") { window?.workspace.end() }
+exit(umbra_run(app))
