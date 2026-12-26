@@ -186,11 +186,26 @@ import UmbraCore
         umbra_on_key(window, { data, key, state in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().press(key, state) ? 1 : 0 } }, Unmanaged.passUnretained(self).toOpaque())
         g_signal_connect_close(window, self)
         umbra_on_dark({ data in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().workspaceChanged() } }, Unmanaged.passUnretained(self).toOpaque())
+        umbra_on_notice(app, { data, about, _ in
+            let session = String(cString: about!)
+            MainActor.assumeIsolated {
+                let window = Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue()
+                window.workspace.focus(session)
+                window.present()
+            }
+        }, Unmanaged.passUnretained(self).toOpaque())
+        on(window, "notify::is-active") { [weak self] in if let self, !isGone { workspace.looked() } }
         workspace.window = self
         workspace.begin()
         workspaceChanged()
         gtk_window_present(the(window))
     }
+
+    var isInFront: Bool { !isGone && umbra_in_front() != 0 }
+    func notify(_ notice: Notice) { umbra_notify(app, notice.session, notice.title, notice.words) }
+    func forget(notice session: String) { umbra_forget(app, session) }
+    func copy(_ text: String) { copyText(text, from: window) }
+    func jump(_ step: Int) { if let session = workspace.session { panes[session.id]?.jump(step) } }
 
     func present() { gtk_window_present(the(window)) }
 
@@ -326,15 +341,24 @@ import UmbraCore
         let layout = theme.layout, all = workspace.tabs.indices.map(look), parts = workspace.tabs.map { workspace.status($0).progress }
         // On the island every tab says its name while there's room.
         let count = workspace.tabs.count, isNamed = count * 112 <= islandRoom, longest = min(26, max(6, (islandRoom / max(1, count) - 92) / 8))
-        when("tabs", "\(layout) \(workspace.selected) \(layout == .hop ? "\(isNamed) \(longest)" : "") " + zip(workspace.tabs, all).map { "\($0.id) \($1.title) \($1.isShared)" }.joined(separator: "\n") + (layout == .hop ? "\(parts)" : "")) {
+        when("tabs", "\(layout) \(workspace.selected) \(layout == .hop ? "\(isNamed) \(longest)" : "") " + zip(workspace.tabs, all).map { "\($0.id) \($1.title) \($1.isShared) \(workspace.attention($0)?.words ?? "")" }.joined(separator: "\n") + (layout == .hop ? "\(parts)" : "")) {
             for box in [tabs, sideTabs, railTabs, chips] { empty(box) }
             for (index, look) in all.enumerated() {
+                let wants = workspace.attention(workspace.tabs[index])
+                /// Why it wants you: in words, or as a dot where there's no room.
+                @MainActor func mark(isShort: Bool = false) -> Widget? {
+                    guard let wants else { return nil }
+                    let one = styled(isShort ? row() : label(wants.words), isShort ? "wants-dot" : "wants", "wants-\(wants)")
+                    if !isShort { gtk_label_set_ellipsize(the(one), PANGO_ELLIPSIZE_NONE) }
+                    gtk_widget_set_valign(one, GTK_ALIGN_CENTER)
+                    return one
+                }
                 @MainActor func opens(_ child: Widget, _ classes: String...) -> Widget {
                     let open = pressable(child, "flat") { [unowned self] in workspace.select(index); focusTerminal() }
                     for name in classes { gtk_widget_add_css_class(open, name) }
                     gtk_widget_set_focus_on_click(open, 0)
-                    gtk_widget_set_tooltip_text(open, look.isShared ? "\(look.title): an AI can read this terminal" : look.title)
-                    umbra_call(open, look.isShared ? "\(look.title), shared with AIs" : look.title)
+                    gtk_widget_set_tooltip_text(open, look.title + (wants.map { ": \($0.words)" } ?? "") + (look.isShared ? ": an AI can read this terminal" : ""))
+                    umbra_call(open, look.title + (look.isShared ? ", shared with AIs" : "") + (wants.map { ", \($0.words)" } ?? ""))
                     return open
                 }
                 @MainActor func words(_ most: Int, _ least: Int) -> Widget {
@@ -355,15 +379,15 @@ import UmbraCore
                 @MainActor func put(_ whole: Widget, _ box: Widget) { gtk_widget_add_css_class(whole, look.isSelected ? "chosen" : "other"); onMenu(whole) { [unowned self] in tabMenu(index) }; add(whole, to: box) }
                 let kind = look.isSelected ? "accent" : "muted"
                 switch layout {
-                case .umbra: put(styled(row(0, opens(row(6, picture(look.icon, 13, kind), words(24, 16)), "tab-name"), options(), close()), "tab"), tabs)
+                case .umbra: put(styled(row(0, opens(row(6, picture(look.icon, 13, kind), words(24, 16), mark()), "tab-name"), options(), close()), "tab"), tabs)
                 case .eclipse:
-                    put(styled(row(0, grows(opens(row(12, picture(look.icon, 15, kind), grows(words(20, 4))), "tab-name")), options(), close()), "tab", "tall"), sideTabs)
-                    put(styled(row(0, opens(picture(look.icon, 16, kind), "rail-tab")), "tab", "narrow"), railTabs)
+                    put(styled(row(0, grows(opens(row(12, picture(look.icon, 15, kind), grows(words(20, 4)), mark()), "tab-name")), options(), close()), "tab", "tall"), sideTabs)
+                    put(styled(row(0, opens(wants == nil ? picture(look.icon, 16, kind) : row(3, picture(look.icon, 16, kind), mark(isShort: true)), "rail-tab")), "tab", "narrow"), railTabs)
                 case .hop:
                     let part = parts[index].map { part in let one = label("\(Int(part * 100))%", "ai", "detail"); gtk_label_set_ellipsize(the(one), PANGO_ELLIPSIZE_NONE); return one }
                     let hasName = isNamed || look.isSelected, name = hasName ? words(longest, min(look.title.count, longest)) : nil
                     if let name { gtk_label_set_ellipsize(the(name), PANGO_ELLIPSIZE_END) }
-                    put(styled(row(0, opens(row(7, picture(look.icon, 14, kind), name, part), "chip-open"), options(), hasName ? close() : nil), "chip", hasName ? "named" : "bare"), chips)
+                    put(styled(row(0, opens(row(7, picture(look.icon, 14, kind), name, mark(isShort: !hasName), part), "chip-open"), options(), hasName ? close() : nil), "chip", hasName ? "named" : "bare"), chips)
                 }
             }
         }
@@ -586,7 +610,7 @@ import UmbraCore
         let (look, says): (String, String) = switch step.status {
         case .todo: isNow ? ("now", "Next") : ("later", "Later")
         case .running: ("now", "Running")
-        case .ran: ("ran", step.byAI ? "Ran by the AI" : "Ran")
+        case .ran: ((step.code ?? 0) == 0 ? "ran" : "gave-code", step.ranWords)
         case .done: ("done", "Done")
         case .failed: ("failed", "Failed")
         case .skipped: ("skipped", "Skipped")
@@ -712,6 +736,9 @@ import UmbraCore
             case GDK_KEY_f: showFind()
             case GDK_KEY_n: edit(host: nil)
             case GDK_KEY_a: if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) }
+            case GDK_KEY_o where inTerminal: workspace.copyLastOutput()
+            case GDK_KEY_Up where inTerminal: workspace.jump(-1)
+            case GDK_KEY_Down where inTerminal: workspace.jump(1)
             case GDK_KEY_k where inTerminal: vte_terminal_reset(the(pane!.terminal), 0, 1); workspace.session?.send(Data([12]))
             case GDK_KEY_c where inTerminal: vte_terminal_copy_clipboard_format(the(pane!.terminal), VTE_FORMAT_TEXT)
             case GDK_KEY_v where inTerminal: vte_terminal_paste_clipboard(the(pane!.terminal))

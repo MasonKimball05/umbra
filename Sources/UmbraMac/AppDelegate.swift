@@ -26,6 +26,7 @@ import UmbraCore
         window.setFrameAutosaveName("Main")
         NSApp.mainMenu = menu()
         if workspace.settings.icon != .earthshine { Icon.show(workspace.settings.icon); Icon.restore(workspace.settings.icon) }
+        model.beginAlerts()
         workspace.begin()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -37,8 +38,9 @@ import UmbraCore
     func applicationWillTerminate(_ note: Notification) { workspace.end() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { mayQuit() }
     func windowWillClose(_ note: Notification) { if note.object as? NSWindow === window { settingsWindow?.close() } }
-    func windowDidBecomeKey(_ note: Notification) { model.windowIsKey = true }
-    func windowDidResignKey(_ note: Notification) { model.windowIsKey = false }
+    func applicationDidBecomeActive(_ note: Notification) { workspace.looked() }
+    func windowDidMiniaturize(_ note: Notification) { model.isMinimized = true }
+    func windowDidDeminiaturize(_ note: Notification) { model.isMinimized = false; workspace.looked() }
 
     private var hasAgreed = false
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply { mayQuit() ? .terminateNow : .terminateCancel }
@@ -88,7 +90,8 @@ import UmbraCore
             item("Split Top and Bottom", #selector(splitStacked), "d", [.command, .shift]), .separator(),
             item("Browse Files", #selector(browseFiles), "e", [.command, .shift]),
             item("New Host…", #selector(newHost), "n", [.command, .shift]), .separator(),
-            item("Share with AIs…", #selector(toggleAI), "a", [.command, .shift]), .separator(),
+            item("Share with AIs…", #selector(toggleAI), "a", [.command, .shift]),
+            item("Set Up Command Marks…", #selector(setUpMarks)), .separator(),
             item("Close", #selector(closeSession), "w"),
             item("Close Tab", #selector(closeTab), "w", [.command, .shift]),
         ])
@@ -98,6 +101,7 @@ import UmbraCore
             item("Select All", #selector(NSText.selectAll(_:)), "a"), .separator(),
             item("Find…", #selector(find), "f"),
             item("Find Next", #selector(findNext), "g"), item("Find Previous", #selector(findPrevious), "g", [.command, .shift]), .separator(),
+            item("Copy Last Output", #selector(copyLastOutput), "c", [.command, .shift]),
             item("Clear", #selector(clear), "k"),
         ])
         add("View", [
@@ -105,6 +109,8 @@ import UmbraCore
             item("Sidebar", #selector(toggleSidebar), "s", [.command, .control]),
             item("Notes", #selector(toggleNotes), "0", [.command, .option]), .separator(),
             item("Bigger", #selector(bigger), "+"), item("Smaller", #selector(smaller), "-"), item("Actual Size", #selector(actualSize), "0"), .separator(),
+            item("Previous Command", #selector(previousCommand), String(UnicodeScalar(NSUpArrowFunctionKey)!)),
+            item("Next Command", #selector(nextCommand), String(UnicodeScalar(NSDownArrowFunctionKey)!)), .separator(),
             item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
         add("Window", [
@@ -118,7 +124,8 @@ import UmbraCore
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let session = workspace.session
         switch item.action {
-        case #selector(find), #selector(findNext), #selector(findPrevious), #selector(clear), #selector(splitSide), #selector(splitStacked): return session != nil
+        case #selector(setUpMarks): return session?.canSetUp == true
+        case #selector(copyLastOutput), #selector(previousCommand), #selector(nextCommand), #selector(find), #selector(findNext), #selector(findPrevious), #selector(clear), #selector(splitSide), #selector(splitStacked): return session != nil
         case #selector(toggleSidebar): item.state = workspace.settings.showsSidebar ? .on : .off
         case #selector(toggleNotes): item.state = model.showsNotes ? .on : .off; return session?.isShared == true
         case #selector(toggleAI): item.title = session?.isShared == true ? "Stop AI Access" : "Share with AIs…"; return session != nil
@@ -147,6 +154,10 @@ import UmbraCore
     @objc func nextSplit() { workspace.focusNext(1) }
     @objc func previousSplit() { workspace.focusNext(-1) }
     @objc func goToTab(_ item: NSMenuItem) { workspace.select(item.tag == 9 ? workspace.tabs.count - 1 : item.tag - 1) }
+    @objc func copyLastOutput() { workspace.copyLastOutput() }
+    @objc func previousCommand() { workspace.jump(-1) }
+    @objc func nextCommand() { workspace.jump(1) }
+    @objc func setUpMarks() { if let session = workspace.session { workspace.setUp(session) } }
     @objc func find() { model.find(.showFindPanel) }
     @objc func findNext() { model.find(.next) }
     @objc func findPrevious() { model.find(.previous) }

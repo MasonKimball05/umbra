@@ -10,6 +10,9 @@ public struct Step: Identifiable, Equatable, Sendable {
     public var byAI = false
     /// Umbra's own warning, whatever the AI says.
     public var risk: String? { Safety.risk(command) }
+    /// What the shell says it gave back.
+    public var code: Int32?
+    public var ranWords: String { (byAI ? "Ran by the AI" : "Ran") + (code.map { $0 == 0 ? " and worked" : " and gave back code \($0)" } ?? "") }
 }
 
 /// The panel beside a session: what an AI makes of things, and what it suggests next.
@@ -34,13 +37,30 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     public let place: Place
     /// Runs this instead of a shell. It isn't reopened with your tabs.
     var program: [String]?
+    var marksCommands = false
     public private(set) var exitCode: Int32?
     public private(set) var problem: String?
     /// What the program calls itself.
     public var programTitle = "" { didSet { if oldValue != programTitle { changed() } } }
     public var customTitle = "" { didSet { changed() } }
     /// The window's terminal takes output here.
-    public var output: ((Data) -> Void)? { didSet { if let output, !early.isEmpty { let data = Self.withoutMarker(early); early = Data(); output(data) } } }
+    public var output: ((Data) -> Void)? {
+        didSet {
+            guard let output, !early.isEmpty else { return }
+            let data = Self.withoutMarker(early)
+            early = Data()
+            var reader = SignalReader(), from = data.startIndex
+            for (end, signal) in reader.read(data) {
+                guard let mark = Self.mark(signal, nil) else { continue }
+                output(data[from..<data.startIndex + end])
+                from = data.startIndex + end
+                marked?(mark)
+            }
+            output(data[from...])
+        }
+    }
+    /// Where commands start and end, each right after the output before it. Set this before `output`.
+    public var marked: ((CommandMark) -> Void)?
 
     /// zsh marks an unfinished line and wipes the mark by filling the line. In a terminal of another width than it started with, the mark would stay.
     static func withoutMarker(_ data: Data) -> Data {
@@ -52,6 +72,27 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     var ended: (Int32) -> Void = { _ in }
     /// Its tab is gone.
     var closed: () -> Void = {}
+
+    // Commands and alerts
+    var happened: (Happening) -> Void = { _ in }
+    enum Happening: Equatable { case ended(Int32?, seconds: Double), asked(String), done(String, isGood: Bool, seconds: Double), rang }
+    public internal(set) var attention: Attention? { didSet { if oldValue != attention { changed() } } }
+    var lastNotice = Date.distantPast
+    /// The latest command, from a shell that says.
+    public private(set) var command: ShellCommand?
+    /// How a program such as Claude Code says it's doing.
+    public private(set) var programStatus: ProgramStatus?
+    /// Whether this shell says where its commands start and end.
+    public private(set) var hasMarks = false
+    /// It said where its prompt is, so it'll say the rest once a command runs.
+    private var showsPrompt = false
+    private(set) var commandsEnded = 0
+    private(set) var readCommands = 0
+    /// Set by an app whose terminal doesn't answer programs asking about their status itself.
+    nonisolated(unsafe) public static var answersStatus = false
+    private var signals = SignalReader()
+    private var caught = Data()
+    private var workingSince: Date?, busySince: Date?, hasRested = false
 
     private var pty: Pty?
     private var early = Data()
@@ -102,10 +143,10 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     }
     static var shellName: String { Path.name(shell) }
 
-    static func environment() -> [String: String] {
+    static func environment(marks: Bool = false) -> [String: String] {
         var all = ProcessInfo.processInfo.environment
         // Belonging to whatever started Umbra, not to a new terminal.
-        for name in ["TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "STY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "UMBRA_HOME", "SPIKE_OUT"] { all[name] = nil }
+        for name in ["TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "STY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "UMBRA_HOME", "UMBRA_SHELL", "UMBRA_ZDOTDIR"] { all[name] = nil }
         all["TERM"] = "xterm-256color"
         all["COLORTERM"] = "truecolor"
         all["TERM_PROGRAM"] = "Umbra"
@@ -117,7 +158,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             all["LANG"] = "C.UTF-8"
             #endif
         }
-        return all
+        return marks ? ShellHook.environment(for: shell, all) : all
     }
 
     /// Starts it, or starts it again once it has ended.
@@ -127,6 +168,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         exitCode = nil
         problem = nil
         started = Date()
+        (hasMarks, showsPrompt, command, programStatus, workingSince, busySince, hasRested) = (false, false, nil, nil, nil, nil, false)
+        signals = SignalReader()
         do {
             let argv: [String], folder: String?
             switch place {
@@ -137,7 +180,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
                 argv = try SSH.shell(target, command: command)
                 folder = Folder.home
             }
-            let pty = try Pty(argv, environment: Self.environment(), folder: folder, columns: grid.columns, rows: grid.rows)
+            let pty = try Pty(argv, environment: Self.environment(marks: marksCommands && program == nil && !isRemote), folder: folder, columns: grid.columns, rows: grid.rows)
             self.pty = pty
             pty.start { [weak self] in self?.receive($0) } exit: { [weak self] in self?.finish($0) }
         } catch {
@@ -157,6 +200,21 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         received += data.count
         newlines += data.reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
         lastOutput = Date()
+        var from = data.startIndex
+        for (end, signal) in signals.read(data) {
+            let end = data.startIndex + end
+            pass(data[from..<end])
+            from = end
+            heed(signal)
+        }
+        if from < data.endIndex { pass(data[from...]) }
+    }
+
+    private func pass(_ data: Data) {
+        if isInCommand {
+            caught.append(data)
+            if caught.count > 2 << 20 { caught = Data(caught.suffix(1 << 20)) }
+        }
         recent.append(data)
         if recent.count > 1 << 20 {
             let kept = recent.suffix(1 << 19)
@@ -166,8 +224,101 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         if let output { output(data) } else { early.append(data) }
     }
 
+    /// Between a command's start and its end.
+    var isInCommand: Bool { command.map { $0.ended == nil } ?? false }
+
+    private static func mark(_ signal: Signal, _ command: ShellCommand?) -> CommandMark? {
+        switch signal {
+        case .prompt: .prompt
+        case .commandStarted: .started
+        case .commandEnded(let code): .ended(code, seconds: command?.seconds)
+        default: nil
+        }
+    }
+
+    private func heed(_ signal: Signal) {
+        switch signal {
+        case .commandStarted:
+            hasMarks = true
+            (command, caught, busySince) = (ShellCommand(), Data(), nil)
+            changed()
+        // An empty line at the prompt also says it ended.
+        case .commandEnded(let code):
+            guard isInCommand else { return }
+            endCommand(code)
+            happened(.ended(code, seconds: command!.seconds))
+        case .prompt:
+            showsPrompt = true
+            // Another shell inside this one, such as over SSH. The command goes on, but there's no telling where it ends.
+            if isInCommand { command = nil }
+            if programStatus != nil { programStatus = nil; workingSince = nil; changed() }
+        case .bell:
+            // At a prompt it's only the shell's answer to a key.
+            if !hasMarks || isInCommand { happened(.rang) }
+        case .message(let words): happened(.asked(words))
+        case .statusQuestion(let ending): if Self.answersStatus { pty?.send(Data("\u{1b}]7501;?\(ending)".utf8)) }
+        case .status(let status): heed(status)
+        }
+        if output != nil, let mark = Self.mark(signal, command) { marked?(mark) }
+    }
+
+    private func endCommand(_ code: Int32?) {
+        command?.ended = Date()
+        command?.code = code
+        commandsEnded += 1
+        // Only what ran since it was typed.
+        if let index = notes.steps.firstIndex(where: { $0.status == .running }), command!.started >= lastSent {
+            notes.steps[index].status = .ran
+            notes.steps[index].code = code
+        }
+        changed()
+    }
+
+    private func heed(_ new: ProgramStatus) {
+        // Its parts matter only when one needs you.
+        guard new.id.isEmpty || new.state == .blocked || programStatus?.id == new.id else { return }
+        let old = programStatus
+        programStatus = new.state == .clear || new.state == .idle ? nil : new
+        if new.state == .working, workingSince == nil { workingSince = Date() }
+        if new.state != .blocked, old?.state == .blocked, attention == .waiting { attention = nil }
+        switch new.state {
+        case .blocked: if old?.state != .blocked { happened(.asked(new.message)) }
+        case .done, .error:
+            if let since = workingSince { happened(.done(new.app, isGood: new.state == .done, seconds: Date().timeIntervalSince(since))) }
+            workingSince = nil
+        case .idle, .clear: workingSince = nil
+        case .working: break
+        }
+        changed()
+    }
+
+    /// For a shell that says nothing: when a program ran and the shell is back.
+    func watch() {
+        guard !hasMarks, !isRemote, program == nil, let pty, let isAtPrompt = pty.isAtPrompt else { return }
+        if isAtPrompt {
+            if let since = busySince { happened(.ended(nil, seconds: Date().timeIntervalSince(since))) }
+            (busySince, hasRested) = (nil, true)
+        } else if hasRested, busySince == nil { busySince = Date() }
+    }
+
+    /// What the latest command printed, or has so far. nil when the shell doesn't say.
+    public func lastOutputText(hidesSecrets: Bool, most: Int = 1 << 20) -> String? {
+        guard command != nil else { return nil }
+        // As it would look, without what a progress bar wrote over.
+        let screen = Screen(columns: grid.columns, rows: grid.rows, scrollback: 50000)
+        screen.feed(Self.withoutLastMarker(caught))
+        return screen.read(most: most, hidesSecrets: hidesSecrets).text
+    }
+
+    /// zsh's mark for an unfinished line comes after what the command printed.
+    private static func withoutLastMarker(_ data: Data) -> Data {
+        guard let mark = data.range(of: Data("\u{1b}[1m\u{1b}[7m%\u{1b}[27m\u{1b}[1m\u{1b}[0m".utf8), options: .backwards), data.distance(from: mark.upperBound, to: data.endIndex) < 1200 else { return data }
+        return withoutMarker(data[mark.lowerBound...]).count < data[mark.lowerBound...].count ? data[..<mark.lowerBound] : data
+    }
+
     private func finish(_ code: Int32) {
         pty = nil
+        (command, programStatus) = (nil, nil)
         exitCode = code
         for index in notes.steps.indices where notes.steps[index].status == .running { notes.steps[index].status = .ran }
         ended(code)
@@ -221,6 +372,17 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         return pty.isAtPrompt.map { $0 ? .atPrompt : .running } ?? .unknown
     }
 
+    /// Another computer whose shell doesn't say where commands start and end yet.
+    /// Also in bash on this computer, where a ~/.bashrc that sets PROMPT_COMMAND drops Umbra's part. The Mac's own bash is too old.
+    public var canSetUp: Bool {
+        guard isRunning, !hasMarks else { return false }
+        #if os(macOS)
+        return isRemote
+        #else
+        return isRemote || !showsPrompt && state == .atPrompt && Self.shellName == "bash"
+        #endif
+    }
+
     /// Not where an update is asking for your password.
     public var canShare: Bool { !isShared && program == nil }
 
@@ -246,12 +408,13 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     func read(from start: Int?, most: Int) -> Screen.Reading {
         readNewlines = newlines
         readReceived = received
+        readCommands = commandsEnded
         return screen?.read(from: start, most: most) ?? Screen.Reading(text: "", next: 0, isFullScreen: false, skipped: 0)
     }
 
-    var marks: (Int, Int) {
-        get { (readNewlines, readReceived) }
-        set { (readNewlines, readReceived) = newValue }
+    var marks: (Int, Int, Int) {
+        get { (readNewlines, readReceived, readCommands) }
+        set { (readNewlines, readReceived, readCommands) = newValue }
     }
 
     var quiet: Double { Date().timeIntervalSince(max(lastOutput, lastSent)) }
@@ -285,6 +448,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         for other in notes.steps.indices where notes.steps[other].status == .running { notes.steps[other].status = .ran }
         notes.steps[index].status = .running
         notes.steps[index].byAI = byAI
+        notes.steps[index].code = nil
         changed()
     }
 
@@ -301,6 +465,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             guard let old = notes.steps.first(where: { $0.id == new.steps[index].id }) else { continue }
             if old.command == new.steps[index].command {
                 new.steps[index].byAI = old.byAI
+                new.steps[index].code = old.code
                 if new.steps[index].status == .todo || old.status == .running { new.steps[index].status = old.status }
             }
         }
@@ -312,7 +477,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     /// Called now and then: a step is over once the shell is waiting again.
     func tick() {
-        guard let index = notes.steps.firstIndex(where: { $0.status == .running }), quiet > 0.5 else { return }
+        guard let index = notes.steps.firstIndex(where: { $0.status == .running }), quiet > 0.5, !isInCommand else { return }
         if state == .atPrompt || (state == .unknown && newlines > readNewlines && quiet > 4) {
             notes.steps[index].status = .ran
             changed()

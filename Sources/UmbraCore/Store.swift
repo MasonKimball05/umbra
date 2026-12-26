@@ -78,6 +78,12 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var restoresTabs = true
     public var showsSidebar = true
     public var checksForUpdates = true
+    /// Has new shells say where commands start and end.
+    public var marksCommands = true
+    public var tellsWhenDone = true
+    public var tellsWhenNeeded = true
+    /// How long a command takes, in seconds, before its end is news.
+    public var longCommand = 10
     /// A version you didn't want.
     public var skippedUpdate = ""
 
@@ -97,8 +103,15 @@ public struct Preferences: Codable, Equatable, Sendable {
         restoresTabs = value(.restoresTabs, restoresTabs)
         showsSidebar = value(.showsSidebar, showsSidebar)
         checksForUpdates = value(.checksForUpdates, checksForUpdates)
+        marksCommands = value(.marksCommands, marksCommands)
+        tellsWhenDone = value(.tellsWhenDone, tellsWhenDone)
+        tellsWhenNeeded = value(.tellsWhenNeeded, tellsWhenNeeded)
+        longCommand = min(3600, max(1, value(.longCommand, longCommand)))
         skippedUpdate = value(.skippedUpdate, skippedUpdate)
     }
+
+    /// The choices for `longCommand`.
+    public static let lengths = [(5, "5 seconds"), (10, "10 seconds"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes")]
 
     /// Its own themes come with it, unless you had picked others.
     public mutating func use(_ new: Layout) {

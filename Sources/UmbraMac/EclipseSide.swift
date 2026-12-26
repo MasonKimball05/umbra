@@ -97,13 +97,14 @@ struct TabRow: View {
         let theme = model.theme, look = TabLook(model, index, tab)
         Group {
             if isRail {
-                Image(systemName: look.icon).font(.system(size: 15)).frame(width: 44, height: 36).modifier(TabActions(index: index, tab: tab, look: look))
+                Image(systemName: look.icon).font(.system(size: 15)).frame(width: 44, height: 36).overlay(alignment: .topTrailing) { if let attention = look.attention { AttentionMark(attention: attention, theme: theme, isShort: true).padding(6) } }.modifier(TabActions(index: index, tab: tab, look: look))
             } else {
                 HStack(spacing: 2) {
                     HStack(spacing: 10) {
                         Image(systemName: look.icon).font(.system(size: 13)).frame(width: 20)
                         Text(look.title).font(.system(size: 13)).lineLimit(1).truncationMode(.middle).foregroundStyle(theme.text.color)
                         Spacer(minLength: 0)
+                        if let attention = look.attention { AttentionMark(attention: attention, theme: theme) }
                     }.padding(.leading, 10).frame(height: 36).modifier(TabActions(index: index, tab: tab, look: look))
                     if look.isSelected { TabMenuButton(index: index, tab: tab, color: theme.faint) }
                     TabClose(index: index, title: look.title, color: theme.faint)

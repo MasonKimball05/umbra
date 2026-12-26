@@ -65,9 +65,10 @@ struct Island: View {
                 HStack(spacing: 7) {
                     Image(systemName: look.icon).font(.system(size: 12)).foregroundStyle(look.isShared ? theme.ai.color : look.isSelected ? theme.accent.color : theme.muted.color)
                     if hasName { Text(look.title).font(.system(size: 12.5, weight: look.isSelected ? .semibold : .regular)).lineLimit(1).truncationMode(.tail).frame(maxWidth: CGFloat(look.title.count) * 7.2 > longest ? longest : nil) }
+                    if let attention = look.attention { AttentionMark(attention: attention, theme: theme, isShort: !hasName) }
                     if let part = model.workspace.status(tab).progress { Ring(part: part, theme: theme) }
                 }
-                .padding(.leading, hasName ? 11 : 8).padding(.trailing, hasName ? 4 : 8).frame(height: 26).help(look.title).modifier(TabActions(index: index, tab: tab, look: look))
+                .padding(.leading, hasName ? 11 : 8).padding(.trailing, hasName ? 4 : 8).frame(height: 26).help(look.title + (look.attention.map { ": \($0.words)" } ?? "")).modifier(TabActions(index: index, tab: tab, look: look))
                 if look.isSelected { TabMenuButton(index: index, tab: tab, color: theme.muted) }
                 if hasName { TabClose(index: index, title: look.title, color: theme.muted).padding(.trailing, 5) }
             }
@@ -143,7 +144,7 @@ struct Island: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(look.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                        Text(status.words).font(.system(size: 12)).foregroundStyle(theme.muted.color).lineLimit(1)
+                        if let attention = look.attention { AttentionMark(attention: attention, theme: theme) } else { Text(status.words).font(.system(size: 12)).foregroundStyle(theme.muted.color).lineLimit(1) }
                     }
                     if let part = status.progress {
                         GeometryReader { bar in

@@ -51,6 +51,14 @@ public indirect enum Split: Equatable, Sendable {
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void)
     /// Answers with which button. The last is the way out.
     func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void)
+    /// Whether you're looking at it.
+    var isInFront: Bool { get }
+    /// From the system, as you're elsewhere. A newer one about the same terminal takes its place.
+    func notify(_ notice: Notice)
+    func forget(notice session: String)
+    func copy(_ text: String)
+    /// To the command before or after, in the terminal in front.
+    func jump(_ step: Int)
     /// A web page, in your browser.
     func open(_ page: String)
     /// Without asking again.
@@ -112,7 +120,7 @@ public indirect enum Split: Equatable, Sendable {
 
     private func tick() {
         guard isTicking else { return }
-        for session in sessions.values where session.isShared { session.tick() }
+        for session in sessions.values { session.watch(); if session.isShared { session.tick() } }
         Main.after(0.4) { [weak self] in self?.tick() }
     }
 
@@ -122,6 +130,7 @@ public indirect enum Split: Equatable, Sendable {
         willTell = true
         Main.run { [weak self] in
             self?.willTell = false
+            self?.looked()
             self?.window?.workspaceChanged()
         }
     }
@@ -152,7 +161,9 @@ public indirect enum Split: Equatable, Sendable {
         count += 1
         let session = Session(id: "s\(count)", place: place, openedBy: openedBy)
         sessions[session.id] = session
+        session.marksCommands = settings.marksCommands
         session.changed = { [weak self] in self?.changed() }
+        session.happened = { [weak self, weak session] in if let session { self?.heed($0, in: session) } }
         session.ended = { [weak self, weak session] _ in
             guard let self, let session else { return }
             // One you left on purpose goes. One that failed, or that an AI is working with, stays to be read.
@@ -279,6 +290,87 @@ public indirect enum Split: Equatable, Sendable {
         changed()
     }
 
+    // MARK: Alerts
+
+    private func isWatched(_ session: Session) -> Bool { window?.isInFront == true && tab?.split?.sessions.contains(session.id) == true }
+
+    /// Whatever's in front of you needs no mark. Call it when the window comes to the front.
+    public func looked() {
+        guard window?.isInFront == true else { return }
+        for session in tab?.split?.sessions.compactMap({ sessions[$0] }) ?? [] where session.attention != nil {
+            session.attention = nil
+            window?.forget(notice: session.id)
+        }
+    }
+
+    /// The most pressing of its terminals.
+    public func attention(_ tab: Tab) -> Attention? { (tab.split?.sessions ?? []).compactMap { sessions[$0]?.attention }.max { $0.rawValue < $1.rawValue } }
+
+    func heed(_ event: Session.Happening, in session: Session) {
+        guard session.program == nil, sessions[session.id] != nil, !isWatched(session) else { return }
+        // Titles are Umbra's own words, so no program can pass its message off as something else.
+        let name = Safety.line(session.title, most: 40), long = Double(settings.longCommand)
+        let title: String, words: String, tells: Bool, gap: Double
+        switch event {
+        case .ended(let code, let seconds):
+            guard seconds >= long else { return }
+            let isBad = code.map { $0 != 0 } ?? false
+            session.attention = isBad ? .failed : .finished
+            title = isBad ? "A command failed" : "A command finished"
+            words = "In “\(name)”, after \(ShellCommand.time(seconds))" + (isBad ? " (code \(code!))" : "")
+            (tells, gap) = (settings.tellsWhenDone, 0)
+        case .done(let app, let isGood, let seconds):
+            guard seconds >= long else { return }
+            session.attention = isGood ? .finished : .failed
+            title = isGood ? "A program is done" : "A program ran into a problem"
+            words = "\(app.isEmpty ? "The program" : app) in “\(name)”, after \(ShellCommand.time(seconds))"
+            (tells, gap) = (settings.tellsWhenDone, 3)
+        case .asked(let message):
+            gap = session.attention == .waiting ? 15 : 3
+            session.attention = .waiting
+            title = "A terminal needs you"
+            let said = Safety.line(message, most: 160)
+            words = "“\(name)”" + (said.isEmpty ? "" : " says: \(said)")
+            tells = settings.tellsWhenNeeded
+        case .rang:
+            // Some programs ring again and again.
+            guard session.attention != .waiting else { return }
+            session.attention = .waiting
+            title = "A terminal needs you"
+            words = "“\(name)” rang its bell."
+            (tells, gap) = (settings.tellsWhenNeeded, 3)
+        }
+        guard tells, Date().timeIntervalSince(session.lastNotice) >= gap else { return }
+        session.lastNotice = Date()
+        window?.notify(Notice(session: session.id, title: title, words: words))
+    }
+
+    /// What the last command printed, on the clipboard.
+    public func copyLastOutput() {
+        guard let session else { return }
+        guard let text = session.lastOutputText(hidesSecrets: false) else { return explainMarks(session) }
+        if text.isEmpty { window?.tell("Nothing to copy", "The last command printed nothing.") } else { window?.copy(text) }
+    }
+
+    public func jump(_ step: Int) {
+        guard let session else { return }
+        if session.hasMarks { window?.jump(step) } else { explainMarks(session) }
+    }
+
+    private func explainMarks(_ session: Session) {
+        if session.canSetUp { return setUp(session) }
+        window?.tell("Umbra can't tell where commands start yet", settings.marksCommands
+            ? "It can once you've run one in this terminal. This works in bash 4.4 or later and zsh."
+            : "“Mark each command” is off in Settings. Turn it on, then open a new tab.")
+    }
+
+    /// The same on another computer, which has to be told once.
+    public func setUp(_ session: Session) {
+        window?.confirm("Set up command marks on \(session.isRemote ? "“\(session.title)”" : "this computer")?", "Umbra can then tell you when a command there finishes, and whether it worked. It types one line into this terminal, which should be at a prompt. The line saves a small script in ~/.config/umbra on that computer and adds a line to ~/.bashrc and ~/.zshrc to load it.", yes: "Set Up") { [weak self] in
+            do { try session.type(ShellHook.remote) } catch { self?.window?.tell("Umbra couldn't type that", error.localizedDescription) }
+        }
+    }
+
     // MARK: Restoring
 
     private struct SavedTab: Codable, Equatable {
@@ -397,6 +489,11 @@ public indirect enum Split: Equatable, Sendable {
         let steps = session.isShared ? session.notes.steps : [], behind = steps.filter { ![.todo, .running].contains($0.status) }.count
         if let running = steps.first(where: { $0.status == .running }) { return ("Running \(running.command.prefix(60))", Double(behind) / Double(steps.count)) }
         if !steps.isEmpty { return ("\(behind) of \(steps.count) steps done", Double(behind) / Double(steps.count)) }
+        if let wants = attention(tab) { return (wants.words, nil) }
+        if let status = session.programStatus, status.state == .working || status.state == .blocked {
+            let app = status.app.isEmpty ? "A program" : status.app
+            return (status.state == .working ? "\(app) is working" : "\(app) needs you", nil)
+        }
         switch session.state {
         case .ended: return ("Ended", nil)
         case .waitingForPassword: return ("Waiting for a password", nil)
@@ -425,6 +522,9 @@ public indirect enum Split: Equatable, Sendable {
             action("Split Top and Bottom") { [weak self] in self?.split(.stacked) },
             action("Browse Files", "", .files) { [weak self] in self?.openFiles() },
             action("Find in Terminal") { [weak self] in self?.window?.showFind() },
+            action("Copy Last Output", "What the last command printed") { [weak self] in self?.copyLastOutput() },
+            action("Previous Command") { [weak self] in self?.jump(-1) },
+            action("Next Command") { [weak self] in self?.jump(1) },
             action("Close Terminal") { [weak self] in self?.close() },
             action("New Host") { [weak self] in self?.window?.edit(host: nil) },
             action("New Snippet") { [weak self] in self?.window?.edit(snippet: nil) },
@@ -433,6 +533,7 @@ public indirect enum Split: Equatable, Sendable {
         ]
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
         if let session {
+            if session.canSetUp { all.append(action("Set Up Command Marks on \(session.isRemote ? session.title : "This Computer")", "Alerts and results") { [weak self] in self?.setUp(session) }) }
             all.append(session.isShared
                 ? action("Stop AI Access", session.title, .ai) { session.stopSharing() }
                 : action("Share This Terminal with AIs", session.title, .ai) { [weak self] in self?.askToShare(session) })

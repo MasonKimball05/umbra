@@ -116,6 +116,13 @@ struct SettingsView: View {
                 Stepper("Size: \(Int(model.workspace.settings.fontSize))", value: settings.fontSize, in: 6...40)
             }
             Section("Tabs") { Toggle("Reopen tabs when Umbra opens", isOn: settings.restoresTabs) }
+            Section("Commands and alerts") {
+                Toggle("Tell me when a long command finishes or fails", isOn: settings.tellsWhenDone)
+                Picker("Long means more than", selection: settings.longCommand) { ForEach(Preferences.lengths, id: \.0) { Text($0.1).tag($0.0) } }
+                Toggle("Tell me when Claude or another program needs me", isOn: settings.tellsWhenNeeded)
+                Toggle("Mark each command as worked or failed", isOn: settings.marksCommands)
+                Text("Alerts come only when you're looking elsewhere. Marks start in new tabs, in zsh and bash. Over SSH, choose Shell > Set Up Command Marks once for each computer.").font(.caption).foregroundStyle(.secondary)
+            }
             Section("Updates") {
                 let updater = model.workspace.updater
                 Toggle("Check for updates once a day", isOn: settings.checksForUpdates)

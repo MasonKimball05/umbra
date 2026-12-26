@@ -2,6 +2,15 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+## 0.3.0
+
+- An alert when a long command finishes or fails while you're elsewhere, and when Claude or another program needs you. The tab says so too.
+- A tick or a cross beside each command, showing whether it worked. Point at it to see how long it took.
+- Jump between commands, and copy just the last command's output.
+- Over SSH, search for “Set Up Command Marks” once for each computer.
+- AIs now see exactly what each command printed and whether it worked.
+- Settings has a section for all of this, Commands and alerts.
+
 ## 0.2.0
 
 - Umbra now tells you when there's a new version and can update itself.

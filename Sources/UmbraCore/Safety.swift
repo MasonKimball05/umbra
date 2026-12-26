@@ -40,6 +40,9 @@ public enum Safety {
         }
     }
 
+    /// One short line of what a program says, for places outside its terminal.
+    static func line(_ text: String, most: Int) -> String { plain(hideSecrets(text).replacingOccurrences(of: "\n", with: " "), most: most) }
+
     /// What an AI writes in the notes: no control or hidden characters, and not endless.
     public static func plain(_ text: String, most: Int = 4000) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 == "\n" || isVisible($0) || $0 == "\u{200D}" })).prefix(most).trimmingCharacters(in: .whitespacesAndNewlines)

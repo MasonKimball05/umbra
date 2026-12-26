@@ -10,11 +10,16 @@ import Testing
     func showSettings() {}
     func edit(host: SavedHost?) {}
     func edit(snippet: Snippet?) {}
-    func tell(_ title: String, _ words: String) {}
+    func tell(_ title: String, _ words: String) { told.append(title) }
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { asked.append(title); if says { then() } }
     func closeWindow() { closed = true }
     func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { asked.append(title); then(answer) }
     func open(_ page: String) { opened = page }
+    var isInFront = false, notices: [Notice] = [], copied = "", told: [String] = []
+    func notify(_ notice: Notice) { notices.append(notice) }
+    func forget(notice session: String) { notices.removeAll { $0.session == session } }
+    func copy(_ text: String) { copied = text }
+    func jump(_ step: Int) {}
     var answer = 0, opened = ""
 }
 
@@ -287,5 +292,154 @@ import Testing
             let lines = screen.read(from: 0, most: 5000).text.split(separator: "\n").map(String.init)
             #expect(lines.first == "one" && lines.last?.hasPrefix("That didn't work") == true, "\(lines)")
         }
+    }
+}
+
+extension WorkspaceTests {
+    #if os(macOS)
+    static let shell = "/bin/zsh"
+    #else
+    static let shell = "/bin/bash"
+    #endif
+
+    /// A home with settings files of its own, which the shell must read as it always does.
+    private func home() throws -> String {
+        let home = NSTemporaryDirectory() + "umbra-home-\(getpid())"
+        try? FileManager.default.removeItem(atPath: home)
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        for (name, text) in [
+            ".zshenv": "ORDER=zshenv\n", ".zprofile": "ORDER+=,zprofile\n", ".zlogin": "ORDER+=,zlogin\n",
+            ".zshrc": "ORDER+=,zshrc\nPS1='$ '\nmine() { SEEN=$?; }\nprecmd_functions+=(mine)\n",
+            ".bash_profile": "ORDER=bash_profile\n. ~/.bashrc\n", ".bashrc": "ORDER+=,bashrc\nPS1='$ '\nmine() { SEEN=$?; }\nPROMPT_COMMAND=\"mine; $PROMPT_COMMAND\"\n",
+        ] { try text.write(toFile: home + "/" + name, atomically: true, encoding: .utf8) }
+        setenv("HOME", home, 1)
+        setenv("SHELL", Self.shell, 1)
+        return home
+    }
+
+    @Test func shellSaysWhereCommandsStartAndEnd() async throws {
+        let old = ProcessInfo.processInfo.environment["HOME"]!
+        defer { setenv("HOME", old, 1); setenv("SHELL", "/bin/sh", 1) }
+        _ = try home()
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        let session = workspace.newTab()
+        var marks: [CommandMark] = []
+        session.marked = { marks.append($0) }
+        session.output = { _ in }
+        session.start(columns: 80, rows: 24)
+        #expect(try await soon { marks == [.prompt] })
+        session.send(Data("printf 'one\\ntwo'\r".utf8))
+        #expect(try await soon { session.command?.code == 0 })
+        // Without zsh's mark for an unfinished line.
+        #expect(session.lastOutputText(hidesSecrets: false) == "one\ntwo")
+        session.send(Data("\r(exit 7)\r".utf8))
+        #expect(try await soon { session.command?.code == 7 && session.commandsEnded == 2 })
+        // Yours still ran, in order, and saw the right result.
+        session.send(Data("echo \"$SEEN $ORDER [$UMBRA_SHELL$UMBRA_ZDOTDIR$ZDOTDIR] $(env | grep -c PROMPT_COMMAND)\"\r".utf8))
+        #expect(try await soon { session.commandsEnded == 3 })
+        #if os(macOS)
+        #expect(session.lastOutputText(hidesSecrets: false) == "7 zshenv,zprofile,zshrc,zlogin [] 0")
+        #else
+        #expect(session.lastOutputText(hidesSecrets: false) == "7 bash_profile,bashrc [] 0")
+        #endif
+        workspace.copyLastOutput()
+        #expect(window.copied.hasPrefix("7 "))
+        session.hangUp()
+    }
+
+    #if os(Linux)
+    @Test func setupHelpsWhenBashrcDropsUmbrasPart() async throws {
+        let old = ProcessInfo.processInfo.environment["HOME"]!
+        defer { setenv("HOME", old, 1); setenv("SHELL", "/bin/sh", 1) }
+        let place = try home()
+        try "PROMPT_COMMAND='MINE=$?'\n".write(toFile: place + "/.bashrc", atomically: true, encoding: .utf8)
+        try ". ~/.bashrc\n".write(toFile: place + "/.bash_profile", atomically: true, encoding: .utf8)
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        for isSetUp in [false, true] {
+            let session = workspace.newTab()
+            session.output = { _ in }
+            session.start(columns: 80, rows: 24)
+            #expect(try await soon { session.state == .atPrompt && session.quiet > 0.3 })
+            #expect(try await soon { session.canSetUp != isSetUp })
+            if !isSetUp { try session.type(ShellHook.remote) }
+            #expect(try await soon { !session.canSetUp && session.state == .atPrompt })
+            session.send(Data("(exit 5)\r".utf8))
+            #expect(try await soon { session.command?.code == 5 })
+            session.send(Data("echo $MINE\r".utf8))
+            #expect(try await soon { session.lastOutputText(hidesSecrets: false) == "5" })
+            session.hangUp()
+        }
+    }
+    #endif
+
+    @Test func anAISeesEachResult() async throws {
+        let old = ProcessInfo.processInfo.environment["HOME"]!
+        defer { setenv("HOME", old, 1); setenv("SHELL", "/bin/sh", 1) }
+        _ = try home()
+        let workspace = Workspace()
+        workspace.settings.restoresTabs = false
+        workspace.begin()
+        defer { workspace.end(); workspace.settings.restoresTabs = true }
+        let session = try workspace.openForAI(title: "Test", folder: nil, by: "Test")
+        session.start(columns: 80, rows: 24)
+        session.mode = .run
+        #expect(try await soon { session.state == .atPrompt && session.quiet > 0.3 })
+        let bridge = MCPBridge(output: -1), id = JSON.string(session.id)
+        _ = try await ask(bridge, "run_command", ["session": id, "command": "echo first"])
+        #expect(try await ask(bridge, "wait_for_output", ["session": id, "seconds": 8]).0.contains("latest command worked"))
+        _ = try await ask(bridge, "run_command", ["session": id, "command": "sleep 1; echo password=abcdefgh; (exit 3)"])
+        let begun = Date()
+        let (said, _) = try await ask(bridge, "wait_for_output", ["session": id, "seconds": 8])
+        #expect(said.contains("latest command failed (code 3)") && said.contains("exit code 3") && Date().timeIntervalSince(begun) < 3)
+        let (last, _) = try await ask(bridge, "read_output", ["session": id, "last_command": true])
+        #expect(last.contains("\npassword=[hidden]\n</") && !last.contains("first"))
+        #expect(session.notes.steps.map(\.code) == [0, 3])
+    }
+
+    @Test func tellsOnlyWhenYoureElsewhere() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        let session = workspace.newTab(), tab = workspace.tab!
+        workspace.heed(.ended(0, seconds: 3), in: session)
+        #expect(window.notices.isEmpty && session.attention == nil)
+        workspace.heed(.ended(0, seconds: 75), in: session)
+        #expect(window.notices.last?.words.hasSuffix("after 1 min 15 s") == true && workspace.attention(tab) == .finished)
+        workspace.heed(.ended(2, seconds: 12), in: session)
+        #expect(window.notices.last?.title == "A command failed" && session.attention == .failed && workspace.status(tab).words == "Failed")
+        window.isInFront = true
+        workspace.looked()
+        #expect(session.attention == nil && window.notices.isEmpty)
+        workspace.heed(.ended(0, seconds: 75), in: session)
+        workspace.heed(.asked("hello"), in: session)
+        #expect(window.notices.isEmpty && session.attention == nil)
+        // In another tab, even with the window in front.
+        workspace.newTab()
+        session.lastNotice = .distantPast
+        workspace.heed(.asked("Pick one\u{202e}\u{7}\ntoken=abcdefgh12345"), in: session)
+        #expect(window.notices.count == 1 && window.notices[0].title == "A terminal needs you")
+        #expect(window.notices[0].words.hasSuffix("says: Pick one token=[hidden]"))
+        for _ in 0..<50 { workspace.heed(.asked("again"), in: session); workspace.heed(.rang, in: session) }
+        #expect(window.notices.count == 1)
+        workspace.settings.tellsWhenNeeded = false
+        session.lastNotice = .distantPast
+        workspace.heed(.asked("off"), in: session)
+        #expect(window.notices.count == 1 && session.attention == .waiting)
+        workspace.settings.tellsWhenNeeded = true
+    }
+
+    @Test func aShellThatSaysNothingStillFinishes() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        workspace.settings.longCommand = 1
+        defer { workspace.settings.longCommand = 10 }
+        let session = workspace.newTab()
+        session.start(columns: 80, rows: 24)
+        #expect(try await soon { session.watch(); return session.state == .atPrompt })
+        session.send(Data("sleep 1.4\r".utf8))
+        #expect(try await soon { session.watch(); return session.attention == .finished })
+        #expect(!session.hasMarks && window.notices.count == 1 && session.lastOutputText(hidesSecrets: false) == nil)
+        session.hangUp()
     }
 }

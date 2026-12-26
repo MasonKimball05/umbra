@@ -51,6 +51,71 @@ static inline void umbra_on_press(GtkWidget *widget, guint button, gboolean cont
     gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(g));
 }
 
+/// Where Umbra's own markers are in the output. VTE says when it has got as far as one, so the cursor is right there.
+#define UMBRA_MARK "vte.ext.umbra.mark"
+/// Before the first terminal is made.
+static inline void umbra_allow_marks(void) { vte_install_termprop(UMBRA_MARK, VTE_PROPERTY_UINT, VTE_PROPERTY_FLAG_EPHEMERAL); }
+static void umbra_reached(VteTerminal *t, const char *name, gpointer hook) {
+    guint64 number = 0;
+    if (vte_terminal_get_termprop_uint(t, name, &number)) ((UmbraHook *)hook)->text(((UmbraHook *)hook)->data, name, (int)number);
+}
+static inline void umbra_on_mark(GtkWidget *terminal, UmbraText call, gpointer data) {
+    UmbraHook *hook = g_new0(UmbraHook, 1);
+    hook->text = call; hook->data = data;
+    g_signal_connect(terminal, "termprop-changed::" UMBRA_MARK, G_CALLBACK(umbra_reached), hook);
+}
+typedef void (*UmbraDraw)(gpointer data, cairo_t *cairo);
+static void umbra_drawn(GtkDrawingArea *a, cairo_t *cairo, int width, int height, gpointer hook) { ((UmbraDraw)((gpointer *)hook)[0])(((gpointer *)hook)[1], cairo); }
+static inline void umbra_on_draw(GtkWidget *area, UmbraDraw call, gpointer data) {
+    gpointer *hook = g_new0(gpointer, 2);
+    hook[0] = (gpointer)call; hook[1] = data;
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), umbra_drawn, hook, NULL);
+}
+typedef char *(*UmbraTip)(gpointer data, int x, int y);
+static gboolean umbra_tipped(GtkWidget *w, int x, int y, gboolean keys, GtkTooltip *tip, gpointer hook) {
+    char *words = ((UmbraTip)((gpointer *)hook)[0])(((gpointer *)hook)[1], x, y);
+    if (!words) return FALSE;
+    gtk_tooltip_set_text(tip, words);
+    free(words);
+    return TRUE;
+}
+static inline void umbra_on_tip(GtkWidget *widget, UmbraTip call, gpointer data) {
+    gpointer *hook = g_new0(gpointer, 2);
+    hook[0] = (gpointer)call; hook[1] = data;
+    gtk_widget_set_has_tooltip(widget, TRUE);
+    g_signal_connect(widget, "query-tooltip", G_CALLBACK(umbra_tipped), hook);
+}
+
+/// Alerts from the desktop. A press on one comes back with the terminal it's about.
+static void umbra_noticed(GSimpleAction *a, GVariant *about, gpointer hook) { ((UmbraHook *)hook)->text(((UmbraHook *)hook)->data, g_variant_get_string(about, NULL), 0); }
+static inline void umbra_on_notice(GtkApplication *app, UmbraText call, gpointer data) {
+    UmbraHook *hook = g_new0(UmbraHook, 1);
+    hook->text = call; hook->data = data;
+    GSimpleAction *a = g_simple_action_new("terminal", G_VARIANT_TYPE_STRING);
+    g_signal_connect(a, "activate", G_CALLBACK(umbra_noticed), hook);
+    g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(a));
+    g_object_unref(a);
+}
+static inline void umbra_notify(GtkApplication *app, const char *about, const char *title, const char *words) {
+    GNotification *n = g_notification_new(title);
+    g_notification_set_body(n, words);
+    g_notification_set_default_action_and_target(n, "app.terminal", "s", about);
+    g_application_send_notification(G_APPLICATION(app), about, n);
+    g_object_unref(n);
+}
+/// One of its windows, dialogs included, is the one in use.
+static inline gboolean umbra_in_front(void) {
+    GListModel *all = gtk_window_get_toplevels();
+    gboolean is = FALSE;
+    for (guint i = 0; i < g_list_model_get_n_items(all) && !is; i++) {
+        GtkWindow *one = g_list_model_get_item(all, i);
+        is = gtk_window_is_active(one);
+        g_object_unref(one);
+    }
+    return is;
+}
+static inline void umbra_forget(GtkApplication *app, const char *about) { g_application_withdraw_notification(G_APPLICATION(app), about); }
+
 /// What a screen reader calls it.
 static inline void umbra_call(GtkWidget *widget, const char *name) {
     // A button's own words would win otherwise.

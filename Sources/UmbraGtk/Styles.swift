@@ -98,7 +98,7 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .panel.focused { border-color: \(edge.css); }
     .panel.shadow { opacity: \(1 - Look.shade); }
     .panel.runs { border-color: \(t.ai.css); }
-    .terminal { background: \(t.background.css); padding: 6px 10px; }
+    .terminal { background: \(t.background.css); padding: 6px 10px 6px 18px; }
     .pane-header { padding: 0 6px 0 12px; min-height: \(Look.paneHeader)px; }
     .pane-header label { font-size: 11.5px; }
     .pane-header button label { font-weight: 600; }
@@ -117,6 +117,15 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .mark.done { border-color: \(t.ai.css); background: \(t.ai.css); color: \(t.onAI.css); }
     .mark.failed { border-color: \(t.ansi[1].css); background: \(t.ansi[1].css); color: \(t.background.css); }
     .mark.ran { min-width: 10px; min-height: 10px; border: none; margin: 3px; background: \(t.ai.css); }
+    .mark.gave-code { min-width: 10px; min-height: 10px; border: none; margin: 3px; background: \(t.ansi[1].css); }
+    .wants { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 9px; }
+    .wants-dot { min-width: 7px; min-height: 7px; border-radius: 4px; }
+    .wants-finished { color: \(t.ansi[2].css); background: \(t.background.mixed(t.ansi[2], 0.2).css); }
+    .wants-failed { color: \(t.ansi[1].css); background: \(t.background.mixed(t.ansi[1], 0.2).css); }
+    .wants-waiting { color: \(t.warning.css); background: \(t.background.mixed(t.warning, 0.2).css); }
+    .wants-dot.wants-finished { background: \(t.ansi[2].css); }
+    .wants-dot.wants-failed { background: \(t.ansi[1].css); }
+    .wants-dot.wants-waiting { background: \(t.warning.css); }
     .mark.skipped { min-width: 6px; min-height: 6px; margin: 3px; border-color: \(t.border.css); }
     .mark image { -gtk-icon-size: 10px; }
     .path { min-width: 2px; border-radius: 1px; background: \(t.border.css); }

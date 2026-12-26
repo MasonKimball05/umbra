@@ -59,11 +59,12 @@ extension MainView {
 
 /// What a tab is called and pictured by, in every layout.
 @MainActor struct TabLook {
-    let title: String, icon: String, isShared: Bool, isSelected: Bool
+    let title: String, icon: String, isShared: Bool, isSelected: Bool, attention: Attention?
     init(_ model: AppModel, _ index: Int, _ tab: Tab) {
         let workspace = model.workspace
         title = workspace.title(tab)
         isSelected = index == workspace.selected
+        attention = workspace.attention(tab)
         isShared = tab.split?.sessions.contains { workspace.sessions[$0]?.isShared == true } ?? false
         icon = isShared ? "sparkles" : tab.files != nil ? "folder" : workspace.sessions[tab.focused]?.isRemote == true ? "network" : "terminal"
     }
@@ -81,7 +82,7 @@ struct TabActions: ViewModifier {
             .contentShape(Rectangle())
             .onTapGesture { workspace.select(index); done() }
             .help(look.isShared ? "An AI can read this terminal" : "")
-            .accessibilityElement(children: .ignore).accessibilityLabel(look.title + (look.isShared ? ", shared with AIs" : "")).accessibilityAddTraits(look.isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityElement(children: .ignore).accessibilityLabel(look.title + (look.isShared ? ", shared with AIs" : "") + (look.attention.map { ", \($0.words)" } ?? "")).accessibilityAddTraits(look.isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { workspace.select(index); done() }.accessibilityAction(named: "Close") { workspace.close(tab: index) }
             .draggable(String(tab.id))
             .dropDestination(for: String.self) { dropped, _ in
@@ -149,6 +150,7 @@ struct TabStrip: View {
             HStack(spacing: 7) {
                 Image(systemName: look.icon).font(.system(size: 11)).foregroundStyle(look.isShared ? theme.ai.color : isSelected ? theme.accent.color : theme.muted.color)
                 Text(look.title).font(.system(size: 12.5, weight: isSelected ? .medium : .regular)).lineLimit(1).truncationMode(.middle)
+                if let attention = look.attention { AttentionMark(attention: attention, theme: theme) }
             }.padding(.leading, 11).padding(.trailing, 4).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28).modifier(TabActions(index: index, tab: tab, look: look))
             if isSelected { TabMenuButton(index: index, tab: tab, color: theme.muted) }
             TabClose(index: index, title: look.title, color: theme.muted)

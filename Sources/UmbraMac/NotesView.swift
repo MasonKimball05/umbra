@@ -80,7 +80,7 @@ struct NotesView: View {
         switch step.status {
         case .todo: Circle().strokeBorder((isNow ? theme.ai : theme.border.mixed(theme.muted, 0.5)).color, lineWidth: isNow ? 4 : 1.5).accessibilityLabel(isNow ? "Next" : "Later")
         case .running: ProgressView().controlSize(.mini).accessibilityLabel("Running")
-        case .ran: Circle().fill(theme.ai.color).padding(3).accessibilityLabel(step.byAI ? "Ran by the AI" : "Ran")
+        case .ran: Circle().fill((step.code ?? 0) == 0 ? theme.ai.color : theme.ansi[1].color).padding(3).help(step.ranWords).accessibilityLabel(step.ranWords)
         case .done: Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(theme.ai.color).accessibilityLabel("Done")
         case .failed: Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(theme.ansi[1].color).accessibilityLabel("Failed")
         case .skipped: Circle().strokeBorder(theme.border.color, lineWidth: 1.5).padding(3).accessibilityLabel("Skipped")

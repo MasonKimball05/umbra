@@ -11,8 +11,8 @@ import SwiftTerm
     private let silent = Silent()
     private let terminal: Terminal
 
-    init(columns: Int, rows: Int) {
-        terminal = Terminal(delegate: silent, options: TerminalOptions(cols: max(2, columns), rows: max(1, rows), scrollback: 5000))
+    init(columns: Int, rows: Int, scrollback: Int = 5000) {
+        terminal = Terminal(delegate: silent, options: TerminalOptions(cols: max(2, columns), rows: max(1, rows), scrollback: scrollback))
     }
 
     func feed(_ data: Data) { terminal.feed(buffer: [UInt8](data)[...]) }
@@ -29,7 +29,7 @@ import SwiftTerm
 
     /// Everything from a line on, or the whole history. A full-screen program's screen is always given whole.
     /// Secrets are hidden here with wrapped lines joined and the lines before in view: in only a part, the end of one wouldn't be recognized.
-    func read(from start: Int? = nil, most: Int = 12000) -> Reading {
+    func read(from start: Int? = nil, most: Int = 12000, hidesSecrets: Bool = true) -> Reading {
         let first = terminal.buffer.totalLinesTrimmed
         let isFullScreen = terminal.isCurrentBufferAlternate
         var lines: [String] = [], rows: [Int] = [], row = first
@@ -49,7 +49,7 @@ import SwiftTerm
         var look = lines.count, seen = 0
         while look > begin, seen <= most { look -= 1; seen += lines[look].count + 1 }
         look = max(0, look - 120)
-        lines.replaceSubrange(look..., with: Safety.hideSecrets(lines[look...].joined(separator: "\n")).components(separatedBy: "\n"))
+        if hidesSecrets { lines.replaceSubrange(look..., with: Safety.hideSecrets(lines[look...].joined(separator: "\n")).components(separatedBy: "\n")) }
         var kept = Array(lines.dropFirst(begin))
         let missed = max(0, first - (start ?? first))
         let whole = kept.count

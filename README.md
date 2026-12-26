@@ -8,10 +8,12 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Your devices** from Tailscale, plus hosts you save. Open a terminal or the files on any of them. Umbra uses the system's own `ssh`, so your keys and `~/.ssh/config` work as they are. It never reads your keys.
 - **Files** side by side on two devices: pick some, then copy them across. Open Files and choose whose files you want on each side. An iPhone can be sent files but not browsed.
 - **Snippets** for commands you use often, and a **command palette** that finds everything by name.
+- **Alerts** when a long command finishes or fails, or a program such as Claude Code needs you, while you're looking elsewhere. The tab is marked too.
+- **Command marks.** A tick or a cross beside each command shows whether it worked. Jump from one to the next, or copy just the last one's output.
 - **Themes.** 23 of them, dark and light, from the Theme button.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.2.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+Umbra is new: this is version 0.3.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -38,10 +40,22 @@ The arrow on a tab opens its menu: rename, split, share with AI, move or close. 
 | Close | ⌘W | Ctrl+Shift+W |
 | Command palette | ⇧⌘P | Ctrl+Shift+P |
 | Find | ⌘F | Ctrl+Shift+F |
+| Previous / next command | ⌘↑ / ⌘↓ | Ctrl+Shift+↑ / Ctrl+Shift+↓ |
+| Copy last output | ⇧⌘C | Ctrl+Shift+O |
 | Files | ⇧⌘E | Ctrl+Shift+E |
 | Share with AIs | ⇧⌘A | Ctrl+Shift+A |
 | Sidebar / notes | ⌃⌘S / ⌥⌘0 | F9 / F10 |
 | Settings | ⌘, | Ctrl+, |
+
+## Alerts and command marks
+
+Alerts come only when you're in another app or another tab. In Settings you can turn them off and choose how long a command must take. They never show the command itself, and Umbra hides what looks like a secret in a program's message.
+
+Marks work in new tabs with zsh, or bash 4.4 and later. Umbra adds them as the shell starts and leaves your own startup files alone. The Mac's built-in bash is too old for them, but you still hear when a long command finishes.
+
+**Over SSH**, the other computer needs a small script. Connect, then search for **Set Up Command Marks**. It asks first, saves `~/.config/umbra/shell.sh` there and adds one line to that computer's `~/.bashrc` and `~/.zshrc`. To undo it, delete that file and that line. On Ubuntu, do the same in a terminal on this computer if your own `~/.bashrc` sets `PROMPT_COMMAND`, as that drops the part Umbra adds.
+
+**Claude Code** tells Umbra by itself when it needs you, from version 2.1.295. For an older one, add `"preferredNotifChannel": "ghostty"` to `~/.claude/settings.json`. That also works for Claude on another computer over SSH.
 
 ## Connecting Claude Code
 
@@ -76,7 +90,7 @@ Tests: `swift test`, on either system.
 ## Releasing
 
 1. Set the new version in `Sources/UmbraCore/AI.swift` and list what's new under it in `CHANGELOG.md`.
-2. Commit and push that, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Commit and push that, then push a tag: `git tag v0.3.0 && git push origin v0.3.0`.
 
 GitHub then tests, builds, signs and publishes it (`.github/workflows/release.yml`). The repository needs five secrets, for signing the Mac app and having Apple notarize it: `DEVELOPER_ID_P12` and `NOTARY_KEY` (both in base64), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. They're the same five as Hop's, and its README says where each comes from.
 

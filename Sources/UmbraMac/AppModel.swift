@@ -21,13 +21,14 @@ typealias Layout = UmbraCore.Layout
     @Published var showsNotes = true
     @Published var hostSheet: SavedHost?
     @Published var snippetSheet: Snippet?
-    @Published var windowIsKey = true
+    var isMinimized = false
     @Published private var systemIsDark = AppModel.isDark
     var openSettings: () -> Void = {}
     var close: () -> Void = {}
     private var views: [String: TerminalPane] = [:]
     private var lastFocus = ""
     private var watcher: NSObjectProtocol?
+    private lazy var alerts = Alerts { [weak self] in self?.workspace.focus($0); NSApp.activate(); self?.focusTerminal() }
 
     init(_ workspace: Workspace) {
         self.workspace = workspace
@@ -88,6 +89,13 @@ typealias Layout = UmbraCore.Layout
     func edit(host: SavedHost?) { hostSheet = host ?? SavedHost(name: "", address: "") }
     func edit(snippet: Snippet?) { snippetSheet = snippet ?? Snippet(name: "", command: "") }
     func closeWindow() { close() }
+    var isInFront: Bool { !isMinimized && NSApp.isActive }
+    func notify(_ notice: Notice) { alerts.show(notice) }
+    func forget(notice session: String) { alerts.forget(session) }
+    func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+    func jump(_ step: Int) { if let session = workspace.session { views[session.id]?.jump(step) } }
+    /// From the start, so a press on an alert finds its way here.
+    func beginAlerts() { _ = alerts }
     /// Whether the bar beside the island has room for words. An update's button needs some of it.
     func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.button == nil ? 0 : 60) }
     func open(_ page: String) { if let page = URL(string: page) { NSWorkspace.shared.open(page) } }
@@ -129,6 +137,8 @@ typealias Layout = UmbraCore.Layout
 /// One terminal on screen. It outlives the views round it, so switching tabs or splitting never redraws the shell.
 final class TerminalPane: NSView, TerminalViewDelegate {
     let terminal: TerminalView
+    let margin = CommandMargin()
+    var refits = 0
     private let session: Session
     private weak var workspace: Workspace?
     private var grid = (80, 25)
@@ -142,6 +152,8 @@ final class TerminalPane: NSView, TerminalViewDelegate {
         terminal.terminalDelegate = self
         terminal.changeScrollback(10000)
         addSubview(terminal)
+        margin.pane = self
+        addSubview(margin)
         wantsLayer = true
     }
 
@@ -151,12 +163,20 @@ final class TerminalPane: NSView, TerminalViewDelegate {
 
     override func layout() {
         super.layout()
-        let room = bounds.insetBy(dx: 8, dy: 6)
+        let room = NSRect(x: CommandMargin.width, y: 6, width: bounds.width - CommandMargin.width - 8, height: bounds.height - 12)
         // A view being moved between tabs has no size for a moment; the shell shouldn't hear of it.
         guard room.width > 40, room.height > 30 else { return }
         if terminal.frame != room { terminal.frame = room }
+        let side = NSRect(x: 0, y: 0, width: CommandMargin.width, height: bounds.height)
+        if margin.frame != side { margin.frame = side }
         // Only now: what it printed while out of sight would wrap to the wrong width.
-        if session.output == nil { session.output = { [weak self] data in self?.terminal.feed(byteArray: [UInt8](data)[...]) } }
+        if session.output == nil {
+            session.marked = { [weak self] in self?.heed($0) }
+            session.output = { [weak self] data in
+                self?.terminal.feed(byteArray: [UInt8](data)[...])
+                self?.margin.needsDisplay = true
+            }
+        }
         session.appear(columns: grid.0, rows: grid.1)
     }
 
@@ -175,6 +195,8 @@ final class TerminalPane: NSView, TerminalViewDelegate {
         terminal.selectedTextForegroundColor = theme.text.native
         terminal.installColors(theme.ansi.map { SwiftTerm.Color(red8: UInt16($0.red), green8: UInt16($0.green), blue8: UInt16($0.blue)) })
         terminal.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+        (margin.good, margin.bad) = (theme.ansi[2].native, theme.ansi[1].native)
+        margin.needsDisplay = true
         layer?.backgroundColor = theme.background.native.cgColor
         // The terminal draws on the screen's own beat, which stops while the window is covered.
         Main.after(0) { [terminal] in
@@ -184,15 +206,16 @@ final class TerminalPane: NSView, TerminalViewDelegate {
     }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) { session.send(Data(data)) }
-    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { grid = (newCols, newRows); if superview != nil, bounds.width > 56 { session.appear(columns: newCols, rows: newRows) } }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { grid = (newCols, newRows); refit(); if superview != nil, bounds.width > 66 { session.appear(columns: newCols, rows: newRows) } }
     func setTerminalTitle(source: TerminalView, title: String) { session.programTitle = String(title.prefix(200)) }
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    func scrolled(source: TerminalView, position: Double) {}
+    func scrolled(source: TerminalView, position: Double) { margin.needsDisplay = true }
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
     func progressReport(source: TerminalView, report: Terminal.ProgressReport) {}
     func notification(source: TerminalView, title: String, body: String) {}
-    func bell(source: TerminalView) { NSSound.beep() }
+    // Elsewhere, it's an alert.
+    func bell(source: TerminalView) { if workspace?.window?.isInFront == true, window != nil { NSSound.beep() } }
 
     /// A program, even one on another computer, may put text on the clipboard, as in other terminals, but never read it.
     func clipboardCopy(source: TerminalView, content: Data) {

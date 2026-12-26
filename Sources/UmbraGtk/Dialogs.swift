@@ -172,6 +172,18 @@ import UmbraCore
         gtk_check_button_set_active(the(restores), now.restoresTabs ? 1 : 0)
         on(restores, "toggled") { workspace.settings.restoresTabs = gtk_check_button_get_active(the(restores)) != 0 }
         add(restores, to: all)
+        func check(_ title: String, _ now: Bool, _ set: @escaping @MainActor (Bool) -> Void) {
+            let box = gtk_check_button_new_with_label(title)!
+            gtk_check_button_set_active(the(box), now ? 1 : 0)
+            on(box, "toggled") { set(gtk_check_button_get_active(the(box)) != 0) }
+            add(box, to: all)
+        }
+        add(label("Commands and alerts", "title"), to: all)
+        check("Tell me when a long command finishes or fails", now.tellsWhenDone) { workspace.settings.tellsWhenDone = $0 }
+        add(choice("Long means more than", Preferences.lengths.map(\.1), Preferences.lengths.firstIndex { $0.0 == now.longCommand } ?? 1) { workspace.settings.longCommand = Preferences.lengths[$0].0 }, to: all)
+        check("Tell me when Claude or another program needs me", now.tellsWhenNeeded) { workspace.settings.tellsWhenNeeded = $0 }
+        check("Mark each command as worked or failed", now.marksCommands) { workspace.settings.marksCommands = $0 }
+        add(label("Alerts come only when you're looking elsewhere. Marks start in new tabs, in bash and zsh. Over SSH, search for “Set Up Command Marks” once for each computer.", "muted", "detail", wraps: true), to: all)
         add(label("Updates", "title"), to: all)
         let checks = gtk_check_button_new_with_label("Check for updates once a day")!
         gtk_check_button_set_active(the(checks), now.checksForUpdates ? 1 : 0)

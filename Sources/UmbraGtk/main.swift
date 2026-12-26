@@ -15,8 +15,11 @@ Main.post = { run in
 // A copy for testing, with its own folder, runs beside the real one.
 let app = umbra_app("com.masonkimball.Umbra", ProcessInfo.processInfo.environment["UMBRA_HOME"] == nil ? 0 : 1)!
 var window: AppWindow?
+// VTE leaves it to the app.
+Session.answersStatus = true
 on(app, "activate") {
     if let window { return window.present() }
+    umbra_allow_marks()
     window = AppWindow(app)
 }
 on(app, "shutdown") { window?.workspace.end() }
