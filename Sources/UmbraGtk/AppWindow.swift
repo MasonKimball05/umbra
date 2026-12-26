@@ -19,7 +19,7 @@ import UmbraCore
     private var showsNotes = true { didSet { workspaceChanged() } }
     /// Steps opened to read in full.
     private var opened: Set<String> = []
-    private var shareButtons: [Widget] = [], splitButtons: [Widget] = []
+    private var shareButtons: [Widget] = [], splitButtons: [Widget] = [], updateButtons: [(button: Widget, words: Widget)] = []
     /// A frame for each layout, round the same terminals.
     private let umbraSide: Widget, eclipseSide: Widget, rail: Widget, umbraTop: Widget, hopTop: Widget, railToggle: Widget
     /// What the hidden sidebar held, and words that go when there's no room for them.
@@ -50,7 +50,7 @@ import UmbraCore
         gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), OpaquePointer(css), 800)
 
         var act: (@MainActor (AppWindow) -> Void) -> Void = { _ in }
-        var splits: [Widget] = [], shares: [Widget] = []
+        var splits: [Widget] = [], shares: [Widget] = [], updates: [(button: Widget, words: Widget)] = []
         func image(_ name: String) -> Widget { gtk_image_new_from_icon_name(name)! }
         /// Splitting and sharing, for the terminal you're in. Returns their words.
         func terminalButtons(_ box: Widget) -> [Widget] {
@@ -65,9 +65,18 @@ import UmbraCore
         func filesButton() -> (button: Widget, words: Widget) { worded(image("folder-symbolic"), "Files", "Copy files between your devices (Ctrl+Shift+E)") { _ in act { $0.workspace.openFiles() } } }
         func themeButton() -> (button: Widget, words: Widget) { worded(image("applications-graphics-symbolic"), "Theme", "Change the colors") { button in act { openMenu(button, $0.themeMenu()) } } }
         func settingsWorded() -> (button: Widget, words: Widget) { worded(image("emblem-system-symbolic"), "Settings", "Settings (Ctrl+,)") { _ in act { $0.showSettings() } } }
+        /// There only when there's a new Umbra.
+        func updateButton() -> Widget {
+            let one = worded(image("software-update-available-symbolic"), "Update", "A new version of Umbra") { _ in act { $0.workspace.updater.show() } }
+            _ = styled(one.button, "update")
+            gtk_widget_set_halign(gtk_widget_get_first_child(one.button), GTK_ALIGN_CENTER)
+            gtk_widget_set_visible(one.button, 0)
+            updates.append(one)
+            return one.button
+        }
         /// The foot of a sidebar.
         func foot() -> Widget {
-            let all = column(0, styled(pads(row(), 8, 6), "rule"))
+            let all = column(0, styled(pads(row(), 8, 6), "rule"), pads(updateButton(), 4, 3))
             for one in [filesButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
             gtk_widget_set_margin_start(all, 6); gtk_widget_set_margin_end(all, 6); gtk_widget_set_margin_bottom(all, 8)
             return all
@@ -84,7 +93,7 @@ import UmbraCore
         gtk_widget_set_visible(none, 0)
         gtk_window_set_titlebar(the(window), none)
         doorToggle = toggle("Show the sidebar (F9)")
-        doors = row(2, doorToggle, icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, settingsButton())
+        doors = row(2, doorToggle, icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, settingsButton(), updateButton())
         gtk_widget_set_margin_start(doors, 6)
         let topActions = row(2)
         topWords = terminalButtons(topActions)
@@ -127,14 +136,15 @@ import UmbraCore
         gtk_widget_set_size_request(railRule, 34, -1)
         let railMiddle = column(6, railTabs, icon("list-add-symbolic", "New tab (Ctrl+Shift+T)") { act { $0.workspace.newTab() } }, railRule, railPlaces)
         let railActions = column(6), railTheme = themeButton()
-        hide(terminalButtons(railActions) + [railTheme.words])
+        add(updateButton(), to: railActions)
+        hide(terminalButtons(railActions) + [railTheme.words, updates.last!.words])
         rail = column(6, moves(railHead), icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, grows(scrolls(railMiddle), across: false, down: true), railActions, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, railTheme.button, settingsButton(), railToggle)
         gtk_widget_set_margin_bottom(rail, 8)
         for box in [rail, railMiddle] { var child = gtk_widget_get_first_child(box); while let one = child { if one != railMiddle, gtk_widget_get_hexpand(one) == 0, g_type_check_instance_is_a(UnsafeMutableRawPointer(one).assumingMemoryBound(to: GTypeInstance.self), gtk_scrolled_window_get_type()) == 0 { gtk_widget_set_halign(one, GTK_ALIGN_CENTER) }; child = gtk_widget_get_next_sibling(one) } }
         for side in [umbraSide, eclipseSide, rail] { add(grows(side, across: false, down: true), to: sidebarHolder) }
 
         // Hop: what the island doesn't show, on either side of it.
-        let left = row(0), right = row(0)
+        let left = row(0), right = row(0, updateButton())
         for (one, box) in [
             (worded(image("network-server-symbolic"), "Devices", "Open a terminal or files on another computer") { _ in act { $0.showPalette(.places) } }, left), (filesButton(), left),
             (worded(image("insert-text-symbolic"), "Snippets", "Commands you use often") { _ in act { $0.showPalette(.snippets) } }, left),
@@ -168,6 +178,7 @@ import UmbraCore
         gtk_overlay_add_overlay(the(overlay), island)
         shareButtons = shares
         splitButtons = splits
+        updateButtons = updates
         gtk_window_set_child(the(window), styled(overlay, "frame"))
         act = { [unowned self] in $0(self) }
         on(window, "notify::default-width") { [weak self] in if let self, !isGone { placeSides(); drawTabs() } }
@@ -195,12 +206,22 @@ import UmbraCore
     func workspaceChanged() {
         guard !isGone else { return }
         when("theme", "\(theme.layout) \(theme.name)") { gtk_css_provider_load_from_string(css, styles(theme, workspace.settings)) }
+        // Before the tabs, which take the room that's left.
+        let updater = workspace.updater
+        when("update", "\(updater.state)") {
+            for one in updateButtons {
+                gtk_widget_set_visible(one.button, updater.button == nil ? 0 : 1)
+                gtk_label_set_text(the(one.words), updater.button ?? "")
+                gtk_widget_set_tooltip_text(one.button, updater.words)
+                umbra_call(one.button, updater.button ?? "Update")
+            }
+        }
         drawMiddle()
         placeSides()
         drawTabs()
         when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets)") { drawSidebar() }
         for one in splitButtons { gtk_widget_set_visible(one, workspace.session == nil ? 0 : 1) }
-        for one in shareButtons { gtk_widget_set_visible(one, workspace.session.map { !$0.isShared } == true ? 1 : 0) }
+        for one in shareButtons { gtk_widget_set_visible(one, workspace.session?.canShare == true ? 1 : 0) }
         palette?.refresh()
         if let noted = workspace.noted { when("notes", "\(noted.id) \(noted.mode) \(noted.notes) \(noted.title) \(opened)") { drawNotes(noted) } }
         for pane in panes.values { pane.style(theme, workspace.settings) }
@@ -218,7 +239,7 @@ import UmbraCore
         return Int(real > 0 && gtk_window_is_maximized(the(window)) != 0 ? real : width)
     }
     /// The room for tabs on the island, between the buttons beside it.
-    private var islandRoom: Int { max(60, width - wide(hopLeft) - wide(hopRight) - 112) }
+    private var islandRoom: Int { max(60, width - wide(hopLeft) - wide(hopRight) - 124) }
     private func wide(_ part: Widget) -> Int { var natural: gint = 0; gtk_widget_measure(part, GTK_ORIENTATION_HORIZONTAL, -1, nil, &natural, nil, nil); return Int(natural) }
     /// In the middle of what's free, since the window's own buttons are on one side. Open, it's in the middle of the window.
     private func placeIsland() {
@@ -249,7 +270,7 @@ import UmbraCore
         show(hopTop, layout == .hop)
         show(doors, !shows)
         show(doorToggle, hasRoom)
-        for one in hopWords { show(one, whole >= Look.wordyBar) }
+        for one in hopWords { show(one, whole >= Look.wordyBar + (workspace.updater.button == nil ? 0 : 40)) }
         for one in topWords { show(one, whole >= 900) }
         if layout == .hop { placeIsland() }
         show(island, layout == .hop)
@@ -304,7 +325,7 @@ import UmbraCore
     private func drawTabs() {
         let layout = theme.layout, all = workspace.tabs.indices.map(look), parts = workspace.tabs.map { workspace.status($0).progress }
         // On the island every tab says its name while there's room.
-        let count = workspace.tabs.count, isNamed = count * 112 <= islandRoom, longest = min(26, max(6, (islandRoom / max(1, count) - 84) / 8))
+        let count = workspace.tabs.count, isNamed = count * 112 <= islandRoom, longest = min(26, max(6, (islandRoom / max(1, count) - 92) / 8))
         when("tabs", "\(layout) \(workspace.selected) \(layout == .hop ? "\(isNamed) \(longest)" : "") " + zip(workspace.tabs, all).map { "\($0.id) \($1.title) \($1.isShared)" }.joined(separator: "\n") + (layout == .hop ? "\(parts)" : "")) {
             for box in [tabs, sideTabs, railTabs, chips] { empty(box) }
             for (index, look) in all.enumerated() {
@@ -726,6 +747,8 @@ import UmbraCore
     func edit(snippet: Snippet?) { SnippetEditor.show(self, snippet) }
     func tell(_ title: String, _ words: String) { ask(window, title, words, ["OK"]) { _ in } }
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(window, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
+    func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { ask(window, title, words, buttons, then) }
+    func open(_ page: String) { umbra_open(the(window), page) }
     func closeWindow() { agreed = true; gtk_window_close(the(window)) }
 
     func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) {

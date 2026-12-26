@@ -13,6 +13,9 @@ import Testing
     func tell(_ title: String, _ words: String) {}
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { asked.append(title); if says { then() } }
     func closeWindow() { closed = true }
+    func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { asked.append(title); then(answer) }
+    func open(_ page: String) { opened = page }
+    var answer = 0, opened = ""
 }
 
 /// These share one folder of settings, so they take turns.
@@ -217,5 +220,72 @@ import Testing
         #expect(tools["tools"].array?.count == 6)
         if case .success = bridge.handle("resources/list", .null) { Issue.record("not offered") }
         #expect(!AITools.names.contains { $0.contains("mode") || $0.contains("share") })
+    }
+
+    @Test func aNewVersionWaitsToBePressed() throws {
+        let workspace = Workspace(), window = FakeWindow(), updater = workspace.updater
+        workspace.window = window
+        let new = Release(version: "9.1.0", changes: ["Faster"], file: URL(string: Updates.place)!, name: "x", digest: "")
+        updater.heard(.failure(Problem("Offline")), asked: false)
+        #expect(updater.state == .idle && updater.button == nil)
+        updater.heard(.failure(Problem("Offline")), asked: true)
+        #expect(updater.words == "Offline")
+        updater.heard(.success(nil), asked: true)
+        #expect(updater.state == .latest && updater.button == nil)
+        updater.heard(.success(new), asked: false)
+        #expect(updater.button == "Update" && window.asked.isEmpty)
+        // This copy is a test, so it can only show where to get the new one.
+        updater.show()
+        #expect(window.asked == ["Umbra 9.1.0 is available"] && window.opened == new.page)
+        window.answer = 2
+        updater.show()
+        #expect(updater.button == "Update")
+        window.answer = 1
+        updater.show()
+        #expect(updater.button == nil && workspace.settings.skippedUpdate == "9.1.0")
+        updater.heard(.success(new), asked: false)
+        #expect(updater.button == nil)
+        updater.heard(.success(new), asked: true)
+        #expect(updater.button == "Update")
+    }
+
+    @Test func theInstallerHasItsOwnTab() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        defer { workspace.end() }
+        workspace.newTab()
+        var worked: [Bool] = [], closed = false
+        func run(_ script: String) -> Session { workspace.runInstaller(["/bin/sh", "-c", script], title: "Updating Umbra") { worked.append($0) } closed: { closed = true }; return workspace.session! }
+        let bad = run("sleep 0.2; exit 100")
+        bad.start(columns: 80, rows: 24)
+        #expect(bad.isBusy)
+        #expect(try await soon { worked == [false] } && workspace.tabs.count == 2 && !closed)
+        workspace.saveTabs()
+        #expect(try String(contentsOf: Folder.data.appendingPathComponent("tabs.json"), encoding: .utf8).components(separatedBy: "local").count == 2)
+        workspace.close()
+        #expect(closed && workspace.tabs.count == 1)
+        closed = false
+        let good = run("exit 0")
+        workspace.close(tab: 0)
+        good.start(columns: 80, rows: 24)
+        #expect(try await soon { worked == [false, true] } && workspace.tabs.count == 1 && !closed && !window.closed)
+    }
+
+    @Test func howItEndedIsSaidLast() async throws {
+        for script in ["echo one; echo two; exit 3", "echo one; printf '\\033[?1049hfull screen'; exit 3"] {
+            let workspace = Workspace()
+            defer { workspace.end() }
+            workspace.newTab()
+            workspace.runInstaller(["/bin/sh", "-c", script], title: "x") { _ in } closed: {}
+            let session = workspace.session!
+            session.share()
+            #expect(!session.isShared)
+            let screen = Screen(columns: 80, rows: 24)
+            session.output = { screen.feed($0) }
+            session.start(columns: 80, rows: 24)
+            #expect(try await soon { screen.read(from: 0, most: 5000).text.contains("didn't work") })
+            let lines = screen.read(from: 0, most: 5000).text.split(separator: "\n").map(String.init)
+            #expect(lines.first == "one" && lines.last?.hasPrefix("That didn't work") == true, "\(lines)")
+        }
     }
 }

@@ -116,6 +116,15 @@ struct SettingsView: View {
                 Stepper("Size: \(Int(model.workspace.settings.fontSize))", value: settings.fontSize, in: 6...40)
             }
             Section("Tabs") { Toggle("Reopen tabs when Umbra opens", isOn: settings.restoresTabs) }
+            Section("Updates") {
+                let updater = model.workspace.updater
+                Toggle("Check for updates once a day", isOn: settings.checksForUpdates)
+                HStack {
+                    Text(updater.words).foregroundStyle(.secondary)
+                    Spacer()
+                    if let title = updater.button { Button(title == "Update" ? "Update…" : title) { updater.show() }.disabled(title == "Updating…") } else { Button("Check Now") { updater.check(asked: true) }.disabled(updater.state == .checking) }
+                }
+            }
             Section("AI") {
                 if let problem = model.workspace.aiProblem { Text(problem).foregroundStyle(.red) }
                 Text("To let Claude Code use Umbra, run this once in a terminal:")

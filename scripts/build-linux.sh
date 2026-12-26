@@ -15,6 +15,8 @@ install -Dm755 -s "$bin/umbra-mcp" "$root/usr/bin/umbra-mcp"
 install -Dm644 Resources/com.masonkimball.Umbra.desktop -t "$root/usr/share/applications"
 install -Dm644 Resources/icons/earthshine.png "$root/usr/share/icons/hicolor/512x512/apps/com.masonkimball.Umbra.png"
 install -Dm644 Resources/icons/*.png -t "$root/usr/share/umbra/icons"
+install -Dm644 LICENSE "$root/usr/share/doc/umbra/copyright"
+install -Dm644 .build/checkouts/SwiftTerm/LICENSE "$root/usr/share/doc/umbra/SwiftTerm-LICENSE"
 mkdir "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<C
 Package: umbra

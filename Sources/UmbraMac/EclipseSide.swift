@@ -58,6 +58,7 @@ struct EclipseSide: View {
                     ForEach(workspace.devices) { DeviceTile(device: $0, showsName: false).frame(width: 44) }
                 }.frame(maxWidth: .infinity)
             }
+            UpdateButton(showsWords: false)
             TerminalButtons(isDown: true)
             IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }
             ThemeMenu { BarLabel(icon: "paintpalette", title: "Theme", showsWords: false) }.fixedSize()
@@ -123,7 +124,7 @@ struct TerminalButtons: View {
         let workspace = model.workspace, layout = isDown ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 2))
         layout {
             if hasSplit, workspace.session != nil { BarButton(icon: "square.split.2x1", title: "Split", help: "Split: two terminals side by side (⌘D)", showsWords: showsWords) { workspace.split(.sideBySide) } }
-            if let session = workspace.session, !session.isShared { BarButton(icon: "sparkles", title: "Share with AI", help: "Let AIs read this terminal and suggest commands (⇧⌘A)", showsWords: showsWords) { workspace.askToShare(session) } }
+            if let session = workspace.session, session.canShare { BarButton(icon: "sparkles", title: "Share with AI", help: "Let AIs read this terminal and suggest commands (⇧⌘A)", showsWords: showsWords) { workspace.askToShare(session) } }
         }
     }
 }

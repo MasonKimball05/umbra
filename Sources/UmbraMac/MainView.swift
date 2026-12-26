@@ -27,7 +27,7 @@ struct MainView: View {
                 }
             case .hop:
                 VStack(spacing: 0) {
-                    HopBar(showsWords: room.size.width >= CGFloat(Look.wordyBar)).frame(height: 50)
+                    HopBar(showsWords: model.isWordy(room.size.width)).frame(height: 50)
                     content(shared).padding([.horizontal, .bottom], gap + 2)
                 }.overlay(alignment: .top) { Island(room: room.size) }
             }
@@ -128,6 +128,7 @@ struct TabStrip: View {
                 IconButton(name: "magnifyingglass", help: "Search or connect (⇧⌘P)") { model.showsPalette = true }
                 IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }
                 IconButton(name: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
+                UpdateButton()
             }
             ScrollViewReader { scroll in
                 let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in item(index, tab).id(tab.id) } }

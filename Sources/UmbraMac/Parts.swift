@@ -129,11 +129,31 @@ struct SideLabel: View {
     }
 }
 
+/// There only when there's a new Umbra.
+struct UpdateButton: View {
+    @EnvironmentObject var model: AppModel
+    /// Fills its row, as at the foot of a sidebar, or is only a picture, as in the rail.
+    var fills = false, showsWords = true
+    var body: some View {
+        let updater = model.workspace.updater, theme = model.theme
+        if let title = updater.button {
+            Button { updater.show() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 12.5))
+                    if showsWords { Text(title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).fixedSize() }
+                }.foregroundStyle(theme.onAccent.color).padding(.horizontal, showsWords ? 10 : 7).frame(maxWidth: fills ? .infinity : nil).frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.accent.color)).contentShape(Rectangle())
+            }.buttonStyle(.plain).help(updater.words).accessibilityLabel(title)
+        }
+    }
+}
+
 struct SideFoot: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(model.theme.text.color.opacity(0.12)).frame(height: 1).padding(.horizontal, 8).padding(.bottom, 6)
+            if model.workspace.updater.button != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
             Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help("Browse files (⇧⌘E)")
             ThemeMenu { SideLabel(icon: "paintpalette", title: "Theme") }
             Button { model.showSettings() } label: { SideLabel(icon: "gearshape", title: "Settings") }.buttonStyle(.plain).help("Settings (⌘,)")

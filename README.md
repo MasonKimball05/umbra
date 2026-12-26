@@ -11,7 +11,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Themes.** 23 of them, dark and light, from the Theme button.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.1.1, and for now you [build it yourself](#building).
+Umbra is new: this is version 0.2.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -54,6 +54,15 @@ How it's kept safe:
 - An AI never types into a password prompt.
 - What a terminal prints can hold secrets, or text meant to trick an AI. The AI is told that output is data and not instructions. Don't share a terminal that shows something you wouldn't paste into a chat.
 
+## Updates
+
+Umbra asks GitHub once a day whether there's a newer release, and says nothing about you when it does. If there is one, an **Update** button appears; nothing is downloaded until you press it. You can turn the daily check off in Settings, or check at any time from there, the command palette, or the Umbra menu on the Mac.
+
+- **Mac:** the new app is installed only if it's signed by the same Developer ID as the one you have. A copy you built yourself isn't, so it shows you the release page instead.
+- **Ubuntu:** the package is checked against the SHA-256 that GitHub gives, then `sudo apt install` runs in a tab of its own, where you type your password.
+
+Then Umbra offers to restart. Your tabs come back with new shells.
+
 ## Building
 
 Mac (macOS 26 or newer): `scripts/build-mac.sh` makes `dist/Umbra.app`. It's signed for this Mac only.
@@ -63,6 +72,13 @@ Ubuntu 26.04: with Swift 6.2 or newer and `libvte-2.91-gtk4-dev`, `scripts/build
 To build the Intel and AMD package from a Mac, run `scripts/build-intel.sh`. It builds over SSH on an Ubuntu computer and brings the `.deb` back to `dist`. Set `UMBRA_BUILD_HOST` to that computer's SSH name, and add `--test` to run the tests there first.
 
 Tests: `swift test`, on either system.
+
+## Releasing
+
+1. Set the new version in `Sources/UmbraCore/AI.swift` and list what's new under it in `CHANGELOG.md`.
+2. Commit and push that, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+GitHub then tests, builds, signs and publishes it (`.github/workflows/release.yml`). The repository needs five secrets, for signing the Mac app and having Apple notarize it: `DEVELOPER_ID_P12` and `NOTARY_KEY` (both in base64), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. They're the same five as Hop's, and its README says where each comes from.
 
 ## Where things are
 

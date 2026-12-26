@@ -1,5 +1,6 @@
 #!/bin/bash
 # Builds dist/Umbra.app. Usage: scripts/build-mac.sh [debug|release]
+# UMBRA_SIGN names a Developer ID to sign it with, for giving it to others.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 config=${1:-release}
@@ -14,6 +15,7 @@ cp "$bin/UmbraMac" "$app/Contents/MacOS/Umbra"
 cp "$bin/umbra-mcp" "$app/Contents/MacOS/umbra-mcp"
 # SwiftTerm brings its own resources, where it has any.
 for bundle in "$bin"/*.bundle; do [ -e "$bundle" ] && cp -R "$bundle" "$app/Contents/Resources/"; done
+cp .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SwiftTerm License.txt"
 sed "s/VERSION/$version/" Resources/Info.plist > "$app/Contents/Info.plist"
 if [ ! -e Resources/Umbra.icns ] || [ scripts/icons.swift -nt Resources/Umbra.icns ]; then
     set=$(mktemp -d)/Umbra.iconset
@@ -29,6 +31,13 @@ if [ ! -e Resources/Umbra.icns ] || [ scripts/icons.swift -nt Resources/Umbra.ic
     for look in $(sed -n 's/^    ("\([a-z]*\)", .*/\1/p' scripts/icons.swift); do "$set/../draw" "$look" "Resources/icons/$look.png" 512; done
 fi
 cp -R Resources/Umbra.icns Resources/icons "$app/Contents/Resources/"
-# Only for this Mac: a Developer ID would be needed to give it to others.
-codesign --force --sign - "$app/Contents/MacOS/umbra-mcp" "$app" 2>/dev/null
+if [ -n "${UMBRA_SIGN:-}" ]; then
+    # For others, with a Developer ID: what's inside first, then the app.
+    codesign --force --options runtime --timestamp --sign "$UMBRA_SIGN" "$app/Contents/MacOS/umbra-mcp"
+    codesign --force --options runtime --timestamp --entitlements Resources/Umbra.entitlements --sign "$UMBRA_SIGN" "$app"
+    codesign --verify --strict --deep "$app"
+else
+    # Only for this Mac. It can't update itself.
+    codesign --force --sign - "$app/Contents/MacOS/umbra-mcp" "$app" 2>/dev/null
+fi
 echo "$app"

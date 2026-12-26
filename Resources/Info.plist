@@ -16,5 +16,8 @@
 <key>NSDocumentsFolderUsageDescription</key><string>Programs you run in Umbra, and its file browser, want to use your Documents.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>Programs you run in Umbra, and its file browser, want to use your Downloads.</string>
 <key>NSRemovableVolumesUsageDescription</key><string>Programs you run in Umbra, and its file browser, want to use a removable disk.</string>
+<key>NSAppleEventsUsageDescription</key><string>A program you run in Umbra wants to control another app.</string>
+<key>NSMicrophoneUsageDescription</key><string>A program you run in Umbra wants to use the microphone.</string>
+<key>NSCameraUsageDescription</key><string>A program you run in Umbra wants to use the camera.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Umbra connects to other computers you choose.</string>
 </dict></plist>

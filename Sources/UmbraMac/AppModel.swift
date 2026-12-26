@@ -88,6 +88,18 @@ typealias Layout = UmbraCore.Layout
     func edit(host: SavedHost?) { hostSheet = host ?? SavedHost(name: "", address: "") }
     func edit(snippet: Snippet?) { snippetSheet = snippet ?? Snippet(name: "", command: "") }
     func closeWindow() { close() }
+    /// Whether the bar beside the island has room for words. An update's button needs some of it.
+    func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.button == nil ? 0 : 60) }
+    func open(_ page: String) { if let page = URL(string: page) { NSWorkspace.shared.open(page) } }
+
+    func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = words
+        for name in buttons { alert.addButton(withTitle: name) }
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        show(alert) { then($0.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) }
+    }
 
     func tell(_ title: String, _ words: String) {
         let alert = NSAlert()

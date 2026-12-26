@@ -77,6 +77,9 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var fontSize = 13.0
     public var restoresTabs = true
     public var showsSidebar = true
+    public var checksForUpdates = true
+    /// A version you didn't want.
+    public var skippedUpdate = ""
 
     public init() {}
 
@@ -93,6 +96,8 @@ public struct Preferences: Codable, Equatable, Sendable {
         fontSize = min(40, max(6, value(.fontSize, fontSize)))
         restoresTabs = value(.restoresTabs, restoresTabs)
         showsSidebar = value(.showsSidebar, showsSidebar)
+        checksForUpdates = value(.checksForUpdates, checksForUpdates)
+        skippedUpdate = value(.skippedUpdate, skippedUpdate)
     }
 
     /// Its own themes come with it, unless you had picked others.

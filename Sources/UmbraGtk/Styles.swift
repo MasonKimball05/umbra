@@ -62,6 +62,7 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     button.door.bare { background: transparent; font-weight: 400; color: \(t.faint.css); padding: 0 6px; } button.door.bare:hover { background: \(hover); }
     button.worded { padding: 0 8px; min-height: 26px; color: \(t.text.mixed(t.faint, 0.4).css); } button.worded:hover { color: \(t.text.css); }
     button.worded.foot { min-height: 28px; padding: 0 11px; color: \(t.text.css); } button.worded.foot image { color: \(t.faint.css); }
+    button.worded.update, button.worded.update:hover { background: \(t.accent.css); color: \(t.onAccent.css); font-weight: 600; } button.worded.update image { color: \(t.onAccent.css); }
     button.worded.options { padding: 0; min-width: 18px; min-height: 18px; color: inherit; }
     menubutton.flat.picker > button { background: \(t.raised.css); }
     button.choice { padding: 0 10px; min-height: 42px; }

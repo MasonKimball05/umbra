@@ -32,6 +32,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     public nonisolated let id: String
     public let place: Place
+    /// Runs this instead of a shell. It isn't reopened with your tabs.
+    var program: [String]?
     public private(set) var exitCode: Int32?
     public private(set) var problem: String?
     /// What the program calls itself.
@@ -48,6 +50,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     }
     var changed: () -> Void = {}
     var ended: (Int32) -> Void = { _ in }
+    /// Its tab is gone.
+    var closed: () -> Void = {}
 
     private var pty: Pty?
     private var early = Data()
@@ -127,7 +131,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             let argv: [String], folder: String?
             switch place {
             case .local(let wanted):
-                argv = [Self.shell, "-l"]
+                argv = program ?? [Self.shell, "-l"]
                 folder = wanted.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil } ?? Folder.home
             case .ssh(let target, _, let command):
                 argv = try SSH.shell(target, command: command)
@@ -172,9 +176,9 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     /// Says how it ended, in the terminal, for one that stays open.
     func sayEnded() {
-        let words = isRemote ? "Disconnected from \(title). Press Return to connect again." : "The shell ended (\(exitCode ?? 0)). Press Return to start another."
-        // Out of any full-screen program's screen and colors first.
-        receive(Data("\u{1b}[?1049l\u{1b}[?25h\u{1b}[0m\r\n\u{1b}[2m\(words)\u{1b}[0m\r\n".utf8))
+        let words = program != nil ? "That didn't work. Press Return to try again, or close this tab." : isRemote ? "Disconnected from \(title). Press Return to connect again." : "The shell ended (\(exitCode ?? 0)). Press Return to start another."
+        // Out of any full-screen program's screen and colors first. Leaving goes back to the saved place, so save this one.
+        receive(Data("\u{1b}7\u{1b}[?1049l\u{1b}[?25h\u{1b}[0m\r\n\u{1b}[2m\(words)\u{1b}[0m\r\n".utf8))
     }
 
     /// What you type.
@@ -200,7 +204,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     public var isRunning: Bool { pty != nil }
     /// A program you'd lose by closing this.
-    public var isBusy: Bool { pty.map { isRemote || $0.isAtPrompt == false } ?? false }
+    public var isBusy: Bool { pty.map { isRemote || program != nil || $0.isAtPrompt == false } ?? false }
     var folder: String? { if case .local(let start) = place { pty?.folder ?? start } else { nil } }
 
     /// For session restore.
@@ -217,9 +221,12 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         return pty.isAtPrompt.map { $0 ? .atPrompt : .running } ?? .unknown
     }
 
+    /// Not where an update is asking for your password.
+    public var canShare: Bool { !isShared && program == nil }
+
     /// Lets AIs on this computer read this session, history included, and write in its notes.
     public func share() {
-        guard !isShared else { return }
+        guard canShare else { return }
         isShared = true
         let screen = Screen(columns: grid.columns, rows: grid.rows)
         screen.feed(recent)

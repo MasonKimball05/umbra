@@ -1,0 +1,144 @@
+# Pushing a version tag (git tag v1.2.0 && git push origin v1.2.0) tests Umbra, builds it for the Mac and for
+# Ubuntu on both kinds of processor, and publishes a GitHub release. Every Umbra then offers it as an update.
+#
+# The Mac app is signed with a Developer ID and notarized by Apple, since Umbra only updates to an app signed
+# by the same maker. That needs five secrets (README: Releasing).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag, the app and the change list agree
+        run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}"
+
+  mac:
+    name: Mac
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the signing secrets
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            [ -n "${!name}" ] || { echo "::error::The secret $name is missing (README: Releasing)."; missing=1; }
+          done
+          [ -z "${missing:-}" ]
+
+      - name: Test
+        run: swift test
+
+      # A keychain of its own, deleted at the end.
+      - name: Import the Developer ID certificate
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/developer-id.p12"
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          SIGN=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ { print $2; exit }')
+          [ -n "$SIGN" ] || { echo "::error::DEVELOPER_ID_P12 has no Developer ID Application certificate in it."; exit 1; }
+          echo "UMBRA_SIGN=$SIGN" >> "$GITHUB_ENV"
+
+      - name: Build and sign
+        run: scripts/build-mac.sh release
+
+      - name: Notarize
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          auth=(--key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+          ditto -c -k --keepParent dist/Umbra.app dist/send.zip
+          result=$(xcrun notarytool submit dist/send.zip "${auth[@]}" --wait --output-format json); echo "$result"
+          if [ "$(echo "$result" | plutil -extract status raw -)" != Accepted ]; then
+            xcrun notarytool log "$(echo "$result" | plutil -extract id raw -)" "${auth[@]}"
+            exit 1
+          fi
+          xcrun stapler staple dist/Umbra.app
+          spctl --assess --type execute --verbose dist/Umbra.app
+          ditto -c -k --keepParent dist/Umbra.app "dist/Umbra-${GITHUB_REF_NAME#v}.zip"
+
+      - name: Remove the signing keychain and key
+        if: always()
+        run: |
+          [ -z "${KEYCHAIN:-}" ] || security delete-keychain "$KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/developer-id.p12"
+
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: "dist/Umbra-*.zip", if-no-files-found: error }
+
+  ubuntu:
+    name: Ubuntu (${{ matrix.arch }})
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runs-on: ubuntu-24.04 }
+          - { arch: arm64, runs-on: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runs-on }}
+    container: swift:6.4.4-resolute
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install what it builds with
+        run: apt-get update && apt-get install -y --no-install-recommends libvte-2.91-gtk4-dev openssh-client openssh-sftp-server
+      - name: Test
+        run: swift test
+      - name: Build the package
+        run: scripts/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: "ubuntu-${{ matrix.arch }}", path: "dist/umbra_*.deb", if-no-files-found: error }
+
+  publish:
+    name: Publish
+    needs: [mac, ubuntu]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          scripts/release-notes.sh "$VERSION" > notes.md
+          # All three, or none: a release without one would leave those computers behind.
+          gh release create "$GITHUB_REF_NAME" "files/Umbra-$VERSION.zip" "files/umbra_${VERSION}_amd64.deb" "files/umbra_${VERSION}_arm64.deb" \
+            --title "Umbra $VERSION" --notes-file notes.md --verify-tag

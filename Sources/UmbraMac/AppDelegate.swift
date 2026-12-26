@@ -12,7 +12,7 @@ import UmbraCore
     func applicationDidFinishLaunching(_ note: Notification) {
         workspace.window = model
         model.openSettings = { [weak self] in self?.showSettings(nil) }
-        model.close = { [weak self] in self?.window.close() }
+        model.close = { [weak self] in self?.hasAgreed = true; self?.window.close() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Umbra"
         window.titlebarAppearsTransparent = true
@@ -74,7 +74,8 @@ import UmbraCore
         }
         let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!), right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
         add("Umbra", [
-            item("About Umbra", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(),
+            item("About Umbra", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("Check for Updates…", #selector(checkForUpdates)), .separator(),
             item("Settings…", #selector(showSettings), ","), .separator(),
             item("Hide Umbra", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -126,6 +127,7 @@ import UmbraCore
         return true
     }
 
+    @objc func checkForUpdates() { workspace.updater.checkAndTell() }
     @objc func newTab() { workspace.newTab(); model.focusTerminal() }
     @objc func splitSide() { workspace.split(.sideBySide); model.focusTerminal() }
     @objc func splitStacked() { workspace.split(.stacked); model.focusTerminal() }

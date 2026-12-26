@@ -49,6 +49,11 @@ public indirect enum Split: Equatable, Sendable {
     func tell(_ title: String, _ words: String)
     /// Calls `then` only for yes.
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void)
+    /// Answers with which button. The last is the way out.
+    func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void)
+    /// A web page, in your browser.
+    func open(_ page: String)
+    /// Without asking again.
     func closeWindow()
 }
 
@@ -65,6 +70,9 @@ public indirect enum Split: Equatable, Sendable {
     public weak var window: WorkspaceWindow?
     /// Why AIs can't connect, if they can't.
     public private(set) var aiProblem: String?
+
+    public private(set) lazy var updater = Updater(self)
+    var isOpen: Bool { isTicking }
 
     private let settingsStore = Store<Preferences>(name: "settings")
     private let hostStore = Store<[SavedHost]>(name: "hosts")
@@ -90,6 +98,7 @@ public indirect enum Split: Equatable, Sendable {
         isTicking = true
         tick()
         refreshDevices()
+        updater.begin()
     }
 
     public func end() {
@@ -98,6 +107,7 @@ public indirect enum Split: Equatable, Sendable {
         server?.stop()
         for session in sessions.values { session.hangUp() }
         for tab in tabs { tab.files?.close() }
+        if updater.willOpenAgain { Updates.openAgain() }
     }
 
     private func tick() {
@@ -157,6 +167,21 @@ public indirect enum Split: Equatable, Sendable {
         add(Tab(id: count, split: .one(session.id)))
         return session
     }
+
+    /// A tab of its own for installing an update. It goes when that has worked, and stays to be read when it hasn't.
+    func runInstaller(_ argv: [String], title: String, ended: @escaping @MainActor (Bool) -> Void, closed: @escaping @MainActor () -> Void) {
+        let session = newTab(.local(folder: Folder.home))
+        session.program = argv
+        session.customTitle = title
+        session.closed = closed
+        session.ended = { [weak self, weak session] code in
+            guard let self, let session else { return }
+            // The last tab would take the window with it.
+            if code == 0 { session.closed = {}; if tabs.count == 1 { newTab() }; remove(session.id) } else { session.sayEnded() }
+            ended(code == 0)
+        }
+    }
+    func showInstaller() { if let id = sessions.values.first(where: { $0.program != nil })?.id { focus(id) } }
 
     public func open(_ device: Device) { newTab(.ssh(device.target(config), name: device.name, command: "")) }
     public func open(_ host: SavedHost) { newTab(.ssh(SSHTarget(host), name: host.name, command: host.command)) }
@@ -244,7 +269,9 @@ public indirect enum Split: Equatable, Sendable {
     }
 
     func remove(_ id: String) {
-        guard sessions.removeValue(forKey: id) != nil, let tab = tabs.first(where: { $0.split?.sessions.contains(id) == true }) else { return }
+        guard let session = sessions.removeValue(forKey: id) else { return }
+        session.closed()
+        guard let tab = tabs.first(where: { $0.split?.sessions.contains(id) == true }) else { return }
         let before = tab.split!.sessions
         guard let rest = tab.split!.removing(id) else { return drop(tab) }
         tab.split = rest
@@ -268,7 +295,7 @@ public indirect enum Split: Equatable, Sendable {
     public func saveTabs() {
         func node(_ split: Split) -> SavedTab.Node? {
             switch split {
-            case .one(let id): return sessions[id].map { .one($0.restored, $0.customTitle) }
+            case .one(let id): return sessions[id].flatMap { $0.program == nil ? $0 : nil }.map { .one($0.restored, $0.customTitle) }
             case .two(let axis, let a, let b):
                 guard let a = node(a) else { return node(b) }
                 guard let b = node(b) else { return a }
@@ -402,6 +429,7 @@ public indirect enum Split: Equatable, Sendable {
             action("New Host") { [weak self] in self?.window?.edit(host: nil) },
             action("New Snippet") { [weak self] in self?.window?.edit(snippet: nil) },
             action("Settings") { [weak self] in self?.window?.showSettings() },
+            action("Check for Updates", "You have \(Umbra.version)") { [weak self] in self?.updater.checkAndTell() },
         ]
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
         if let session {
@@ -438,6 +466,7 @@ public indirect enum Split: Equatable, Sendable {
     }
 
     public func askToShare(_ session: Session) {
+        guard session.canShare else { if !session.isShared { window?.tell("This tab can't be shared", "It's installing an update, and may ask for your password.") }; return }
         window?.confirm("Share “\(session.title)” with AIs?", "Any AI tool on this computer that uses Umbra, such as Claude Code, can read this terminal, including what's already in it, and send it to its provider. Umbra hides secrets it recognizes, but it can't catch them all. The AI can recommend commands; it runs them only if you switch this terminal to Run.", yes: "Share") { session.share() }
     }
 }
