@@ -94,6 +94,17 @@ Tests: `swift test`, on either system.
 
 GitHub then tests, builds, signs and publishes it (`.github/workflows/release.yml`). The repository needs five secrets, for signing the Mac app and having Apple notarize it: `DEVELOPER_ID_P12` and `NOTARY_KEY` (both in base64), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. They're the same five as Hop's, and its README says where each comes from.
 
+### Version numbers
+
+Until it's ready to be called 1.0, Umbra uses the usual three numbers, like 0.3.0. **From the 1.0 release on**, versions are numbered the same way as Eclipse's: **year.major.weekly.subweekly**. So in 2027, the 1.0 release is 27.1.0.0.
+
+- **Year:** 27 for 2027. A new year starts again at 1.0.0.
+- **Major:** goes up for a big release, and the two after it start again at 0.
+- **Weekly:** goes up with the first release of a week. Weeks start on Sunday, and one without a release doesn't count: 27.1.3.1 is followed by 27.1.4.0, however long that takes.
+- **Subweekly:** goes up with every other release in the same week: 27.1.4.0, then 27.1.4.1.
+
+Umbra compares the numbers in order, so 27.1.0.0 is newer than every 0.x and any copy updates to it.
+
 ## Where things are
 
 - `Sources/UmbraCore`: everything that isn't a window. Shells, hosts, files, themes, the AI link.

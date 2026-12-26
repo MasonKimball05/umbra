@@ -12,7 +12,7 @@ import Testing
     }
 
     @Test func versionsAreComparedAsNumbers() {
-        for (new, old) in [("0.1.10", "0.1.9"), ("0.2", "0.1.9"), ("1.0.0", "0.99.99"), ("0.1.1.1", "0.1.1")] { #expect(Updates.isNewer(new, than: old) && !Updates.isNewer(old, than: new)) }
+        for (new, old) in [("0.1.10", "0.1.9"), ("0.2", "0.1.9"), ("1.0.0", "0.99.99"), ("0.1.1.1", "0.1.1"), ("27.1.0.0", "0.12.3"), ("27.1.4.0", "27.1.3.9"), ("27.1.10.0", "27.1.9.2"), ("27.2.0.0", "27.1.30.4"), ("28.1.0.0", "27.6.2.1")] { #expect(Updates.isNewer(new, than: old) && !Updates.isNewer(old, than: new)) }
         #expect(!Updates.isNewer("1.0", than: "1.0.0") && !Updates.isNewer("1.0.0", than: "1.0"))
     }
 
