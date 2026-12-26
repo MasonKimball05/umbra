@@ -30,6 +30,8 @@ import UmbraCore
     private let island = styled(column(0), "island")
     private var lastFocus = ""
     private var agreed = false
+    /// Closed: its parts no longer exist, though a shell ending or a timer may still have news for it.
+    private var isGone = false
     private var settingsWindow: SettingsWindow?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
@@ -168,7 +170,7 @@ import UmbraCore
         splitButtons = splits
         gtk_window_set_child(the(window), styled(overlay, "frame"))
         act = { [unowned self] in $0(self) }
-        on(window, "notify::default-width") { [weak self] in self?.placeSides(); self?.drawTabs() }
+        on(window, "notify::default-width") { [weak self] in if let self, !isGone { placeSides(); drawTabs() } }
 
         umbra_on_key(window, { data, key, state in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().press(key, state) ? 1 : 0 } }, Unmanaged.passUnretained(self).toOpaque())
         g_signal_connect_close(window, self)
@@ -191,6 +193,7 @@ import UmbraCore
     }
 
     func workspaceChanged() {
+        guard !isGone else { return }
         when("theme", "\(theme.layout) \(theme.name)") { gtk_css_provider_load_from_string(css, styles(theme, workspace.settings)) }
         drawMiddle()
         placeSides()
@@ -262,7 +265,7 @@ import UmbraCore
 
     func focusTerminal() {
         Main.after(0.02) { [weak self] in
-            guard let self, palette == nil, let session = workspace.session, let pane = panes[session.id] else { return }
+            guard let self, !isGone, palette == nil, let session = workspace.session, let pane = panes[session.id] else { return }
             gtk_widget_grab_focus(pane.terminal)
         }
     }
@@ -634,7 +637,7 @@ import UmbraCore
         gtk_widget_remove_css_class(island, "open")
         placeIsland()
         Main.after(0) { [weak self] in
-            guard let self else { return }
+            guard let self, !isGone else { return }
             if gtk_widget_get_parent(old.root) == island { gtk_box_remove(the(island), old.root) } else { gtk_overlay_remove_overlay(the(overlay), old.root) }
             gtk_overlay_remove_overlay(the(overlay), old.dim)
             focusTerminal()
@@ -665,7 +668,7 @@ import UmbraCore
     private func hideFind() {
         guard let old = finder else { return }
         finder = nil
-        Main.after(0) { [weak self] in if let self { gtk_overlay_remove_overlay(the(overlay), old); focusTerminal() } }
+        Main.after(0) { [weak self] in if let self, !isGone { gtk_overlay_remove_overlay(the(overlay), old); focusTerminal() } }
     }
 
     // MARK: Keys
@@ -766,9 +769,18 @@ import UmbraCore
         gtk_window_present(the(box))
     }
 
+    /// Nothing is drawn after this. The workspace itself ends when the app does, which saves the tabs.
+    private func letGo() {
+        guard !isGone else { return }
+        isGone = true
+        workspace.window = nil
+        for pane in panes.values { pane.drop() }
+        panes = [:]
+    }
+
     fileprivate func mayClose() -> Bool {
         let busy = workspace.sessions.values.filter(\.isBusy).count
-        guard !agreed, busy > 0 else { return true }
+        guard !agreed, busy > 0 else { letGo(); return true }
         confirm("Close Umbra?", busy == 1 ? "A terminal is still busy or connected. It will be closed." : "\(busy) terminals are still busy or connected. They will be closed.", yes: "Close") { [unowned self] in closeWindow() }
         return false
     }
