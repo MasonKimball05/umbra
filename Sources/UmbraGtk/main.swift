@@ -4,9 +4,9 @@ import UmbraCore
 
 private final class Work { let run: @Sendable () -> Void; init(_ run: @escaping @Sendable () -> Void) { self.run = run } }
 
-// GTK runs its own loop, so work for the window's thread goes through it.
+// GTK runs its own loop, so work for the window's thread goes through it. It comes after clicks and drawing, or a program that never stops printing would freeze the window.
 Main.post = { run in
-    g_idle_add_full(G_PRIORITY_DEFAULT, { data in
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, { data in
         Unmanaged<Work>.fromOpaque(data!).takeRetainedValue().run()
         return 0
     }, Unmanaged.passRetained(Work(run)).toOpaque(), nil)

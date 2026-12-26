@@ -21,7 +21,7 @@ enum Launch {
 /// A program in a pseudo-terminal. Umbra holds the terminal's end, so the window and an AI see the same bytes.
 public final class Pty: @unchecked Sendable {
     /// Output waiting for a busy window. Past this the program is made to wait, as in any terminal.
-    static let most = 1 << 20
+    static let most = 1 << 17
 
     public let pid: pid_t
     private let master: Int32

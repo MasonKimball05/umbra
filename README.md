@@ -11,7 +11,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Themes.** 23 of them, dark and light, from the Theme button.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.1.0, and for now you [build it yourself](#building).
+Umbra is new: this is version 0.1.1, and for now you [build it yourself](#building).
 
 ## Looks
 
