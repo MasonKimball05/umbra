@@ -60,6 +60,13 @@ extension MainView {
 /// What a tab is called and pictured by, in every layout.
 @MainActor struct TabLook {
     let title: String, icon: String, isShared: Bool, isSelected: Bool, attention: Attention?
+    /// For VoiceOver.
+    var spoken: String {
+        var words = title
+        if isShared { words += ", shared with AIs" }
+        if let attention { words += ", \(attention.words)" }
+        return words
+    }
     init(_ model: AppModel, _ index: Int, _ tab: Tab) {
         let workspace = model.workspace
         title = workspace.title(tab)
@@ -77,20 +84,28 @@ struct TabActions: ViewModifier {
     var done: () -> Void = {}
 
     func body(content: Content) -> some View {
-        let workspace = model.workspace
-        content
-            .contentShape(Rectangle())
-            .onTapGesture { workspace.select(index); done() }
-            .help(look.isShared ? "An AI can read this terminal" : "")
-            .accessibilityElement(children: .ignore).accessibilityLabel(look.title + (look.isShared ? ", shared with AIs" : "") + (look.attention.map { ", \($0.words)" } ?? "")).accessibilityAddTraits(look.isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { workspace.select(index); done() }.accessibilityAction(named: "Close") { workspace.close(tab: index) }
+        spoken(content.contentShape(Rectangle()).onTapGesture { select() }.help(look.isShared ? "An AI can read this terminal" : ""))
             .draggable(String(tab.id))
-            .dropDestination(for: String.self) { dropped, _ in
-                guard let from = workspace.tabs.firstIndex(where: { String($0.id) == dropped.first }) else { return false }
-                workspace.move(from: from, to: index)
-                return true
-            }
+            .dropDestination(for: String.self) { dropped, _ in drop(dropped.first) }
             .contextMenu { TabMenu(index: index, tab: tab) }
+    }
+
+    // In parts, or a slow computer gives up working out the types.
+    private func spoken(_ content: some View) -> some View {
+        let traits: AccessibilityTraits = look.isSelected ? [.isButton, .isSelected] : .isButton
+        return content.accessibilityElement(children: .ignore).accessibilityLabel(look.spoken).accessibilityAddTraits(traits)
+            .accessibilityAction { select() }.accessibilityAction(named: "Close") { model.workspace.close(tab: index) }
+    }
+
+    private func select() {
+        model.workspace.select(index)
+        done()
+    }
+
+    private func drop(_ id: String?) -> Bool {
+        guard let from = model.workspace.tabs.firstIndex(where: { String($0.id) == id }) else { return false }
+        model.workspace.move(from: from, to: index)
+        return true
     }
 }
 
