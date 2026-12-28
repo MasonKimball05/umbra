@@ -276,6 +276,20 @@ import Testing
         #expect(try await soon { worked == [false, true] } && workspace.tabs.count == 1 && !closed && !window.closed)
     }
 
+    @Test func savedTabsComeBackFromBeforeAndAfterTerminalsLasted() async throws {
+        let file = Folder.data.appendingPathComponent("tabs.json"), place = #"{"ssh":{"_0":{"address":"nowhere.invalid","user":""},"name":"There","command":""}}"#
+        try FileManager.default.createDirectory(at: Folder.data, withIntermediateDirectories: true)
+        try Data(#"[{"root":{"one":{"_0":\#(place),"_1":"Old"}}},{"root":{"one":{"_0":\#(place),"_1":"New","_2":"umbra-abc"}}}]"#.utf8).write(to: file)
+        let workspace = Workspace()
+        workspace.begin()
+        defer { workspace.end(); try? FileManager.default.removeItem(at: file) }
+        #expect(workspace.tabs.count == 2)
+        let sessions = workspace.sessions.values.sorted { $0.customTitle > $1.customTitle }
+        #expect(sessions.map(\.lasting) == [nil, "umbra-abc"] && sessions.map(\.isKept) == [false, true])
+        workspace.saveTabs()
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("umbra-abc"))
+    }
+
     @Test func howItEndedIsSaidLast() async throws {
         for script in ["echo one; echo two; exit 3", "echo one; printf '\\033[?1049hfull screen'; exit 3"] {
             let workspace = Workspace()

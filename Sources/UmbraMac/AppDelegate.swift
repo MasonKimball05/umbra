@@ -46,7 +46,7 @@ import UmbraCore
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply { mayQuit() ? .terminateNow : .terminateCancel }
 
     private func mayQuit() -> Bool {
-        let busy = workspace.sessions.values.filter(\.isBusy).count
+        let busy = workspace.busyCount
         guard !hasAgreed, busy > 0 else { return true }
         let alert = NSAlert()
         alert.messageText = "Quit Umbra?"

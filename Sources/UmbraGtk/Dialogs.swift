@@ -184,6 +184,12 @@ import UmbraCore
         check("Tell me when Claude or another program needs me", now.tellsWhenNeeded) { workspace.settings.tellsWhenNeeded = $0 }
         check("Mark each command as worked or failed", now.marksCommands) { workspace.settings.marksCommands = $0 }
         add(label("Alerts come only when you're looking elsewhere. Marks start in new tabs, in bash and zsh. Over SSH, search for “Set Up Command Marks” once for each computer.", "muted", "detail", wraps: true), to: all)
+        if !workspace.canLast.isEmpty {
+            add(label("Terminals on other devices", "title"), to: all)
+            add(label("Keep them running if the connection drops or Umbra quits:", "muted"), to: all)
+            for one in workspace.canLast { check(one.name, workspace.lasts(on: one.id)) { workspace.setLasts($0, on: one.id) } }
+            add(label("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.", "muted", "detail", wraps: true), to: all)
+        }
         add(label("Updates", "title"), to: all)
         let checks = gtk_check_button_new_with_label("Check for updates once a day")!
         gtk_check_button_set_active(the(checks), now.checksForUpdates ? 1 : 0)

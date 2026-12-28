@@ -346,9 +346,9 @@ enum Updates {
     }
 
     private func offerRestart(_ new: Release) {
-        let busy = workspace?.sessions.values.filter(\.isBusy).count ?? 0
+        let busy = workspace?.busyCount ?? 0
         let lost = busy == 0 ? "" : busy == 1 ? " A terminal is still busy or connected, and will be closed." : " \(busy) terminals are still busy or connected, and will be closed."
-        let tabs = workspace?.settings.restoresTabs == true ? "Your tabs come back with new shells." : "Your terminals will be closed."
+        let tabs = workspace?.settings.restoresTabs == true ? "Your tabs come back, most with new shells." : "Your terminals will be closed."
         workspace?.window?.choose("Umbra \(new.version) is installed", "Restart Umbra to use it. \(tabs)\(lost)", ["Restart", "Later"]) { [weak self] answer in
             guard answer == 0 else { return }
             self?.willOpenAgain = true

@@ -8,12 +8,13 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Your devices** from Tailscale, plus hosts you save. Open a terminal or the files on any of them. Umbra uses the system's own `ssh`, so your keys and `~/.ssh/config` work as they are. It never reads your keys.
 - **Files** side by side on two devices: pick some, then copy them across. Open Files and choose whose files you want on each side. An iPhone can be sent files but not browsed.
 - **Snippets** for commands you use often, and a **command palette** that finds everything by name.
+- **Terminals that keep running** on your other devices when the connection drops or you quit Umbra, if you turn that on.
 - **Alerts** when a long command finishes or fails, or a program such as Claude Code needs you, while you're looking elsewhere. The tab is marked too.
 - **Command marks.** A tick or a cross beside each command shows whether it worked. Jump from one to the next, or copy just the last one's output.
 - **Themes.** 23 of them, dark and light, from the Theme button.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.3.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+Umbra is new: this is version 0.4.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -57,6 +58,14 @@ Marks work in new tabs with zsh, or bash 4.4 and later. Umbra adds them as the s
 
 **Claude Code** tells Umbra by itself when it needs you, from version 2.1.295. For an older one, add `"preferredNotifChannel": "ghostty"` to `~/.claude/settings.json`. That also works for Claude on another computer over SSH.
 
+## Terminals that keep running
+
+In Settings, under **Terminals on other devices**, choose the devices whose terminals should carry on without a connection. It counts for terminals you open after that. If the connection drops or your computer sleeps, Umbra reconnects by itself. If you quit Umbra, they're back when you open it again, as long as Umbra reopens your tabs.
+
+The other device needs [tmux](https://github.com/tmux/tmux) 3.2 or later. Without it you get an ordinary terminal and a line saying so. Umbra starts tmux on its own, away from any tmux you use yourself and without your tmux settings. You won't see it: scrolling, copying, alerts and command marks work as usual, though marks from before a reconnection may be gone. tmux keeps the last 10,000 lines.
+
+Closing the tab ends the terminal on the other device, and Umbra asks first. If that device can't be reached at that moment, the terminal stays there. To end all of them, run `tmux -L umbra kill-server` on the device. A restart of the device ends them too.
+
 ## Connecting Claude Code
 
 Settings has the line to run, under AI. It adds `umbra-mcp`, a small program that passes Claude's requests to the open app. It uses your Claude subscription; there's no API key.
@@ -90,13 +99,13 @@ Tests: `swift test`, on either system.
 ## Releasing
 
 1. Set the new version in `Sources/UmbraCore/AI.swift` and list what's new under it in `CHANGELOG.md`.
-2. Commit and push that, then push a tag: `git tag v0.3.0 && git push origin v0.3.0`.
+2. Commit and push that, then push a tag: `git tag v0.4.0 && git push origin v0.4.0`.
 
 GitHub then tests, builds, signs and publishes it (`.github/workflows/release.yml`). The repository needs five secrets, for signing the Mac app and having Apple notarize it: `DEVELOPER_ID_P12` and `NOTARY_KEY` (both in base64), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. They're the same five as Hop's, and its README says where each comes from.
 
 ### Version numbers
 
-Until it's ready to be called 1.0, Umbra uses the usual three numbers, like 0.3.0. **From the 1.0 release on**, versions are numbered the same way as Eclipse's: **year.major.weekly.subweekly**. So in 2027, the 1.0 release is 27.1.0.0.
+Until it's ready to be called 1.0, Umbra uses the usual three numbers, like 0.4.0. **From the 1.0 release on**, versions are numbered the same way as Eclipse's: **year.major.weekly.subweekly**. So in 2027, the 1.0 release is 27.1.0.0.
 
 - **Year:** 27 for 2027. A new year starts again at 1.0.0.
 - **Major:** goes up for a big release, and the two after it start again at 0.

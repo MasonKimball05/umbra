@@ -829,7 +829,7 @@ import UmbraCore
     }
 
     fileprivate func mayClose() -> Bool {
-        let busy = workspace.sessions.values.filter(\.isBusy).count
+        let busy = workspace.busyCount
         guard !agreed, busy > 0 else { letGo(); return true }
         confirm("Close Umbra?", busy == 1 ? "A terminal is still busy or connected. It will be closed." : "\(busy) terminals are still busy or connected. They will be closed.", yes: "Close") { [unowned self] in closeWindow() }
         return false

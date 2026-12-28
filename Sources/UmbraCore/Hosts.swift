@@ -71,6 +71,18 @@ public enum SSH {
         return start + alive + options(target) + (command.isEmpty ? ["--", target.address] : ["-t", "--", target.address, command])
     }
 
+    /// One that goes on without the connection. It notices sooner when that's gone.
+    static func lasting(_ target: SSHTarget, _ name: String) throws -> [String] {
+        try check(target)
+        guard Lasting.isName(name) else { throw Problem("That isn't a terminal Umbra can go back to.") }
+        return start + ["-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"] + options(target) + ["-t", "--", target.address, Lasting.command(name)]
+    }
+    static func ending(_ target: SSHTarget, _ name: String) throws -> [String] {
+        try check(target)
+        guard Lasting.isName(name) else { throw Problem("That isn't one of Umbra's terminals.") }
+        return start + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"] + options(target) + ["--", target.address, Lasting.ending(name)]
+    }
+
     /// No questions: there's nowhere to type an answer, so it needs a key.
     public static func files(_ target: SSHTarget) throws -> [String] {
         try check(target)

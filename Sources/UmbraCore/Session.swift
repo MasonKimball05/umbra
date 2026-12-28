@@ -38,6 +38,23 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// Runs this instead of a shell. It isn't reopened with your tabs.
     var program: [String]?
     var marksCommands = false
+    /// What tmux calls it on the other computer, for one that outlasts the connection.
+    var lasting: String?
+    /// Whether it was there before Umbra opened.
+    var isKept = false
+    /// The terminal's text and background, for programs there that ask.
+    var colors: () -> (RGB, RGB) = { (RGB(0xffffff), RGB(0)) }
+    private var link: Link?
+    /// What's known of the terminal there, from one connection to the next.
+    private var made: Int?, pastes: Bool?
+    private var attempts = 0, isRetrying = false, retry = 0
+    private struct Link {
+        var reader = TmuxReader(), questions = AnsweredQuestions(), answers: [[Data]]?, isAttached = false, isReady = false, end: String?
+        /// ssh's own words while reconnecting. They matter only if it stops to ask something.
+        var words = Data(), wordsCame = Date(), showsWords = true
+        /// Keys from before it was ready.
+        var typed = Data()
+    }
     public private(set) var exitCode: Int32?
     public private(set) var problem: String?
     /// What the program calls itself.
@@ -162,13 +179,18 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     }
 
     /// Starts it, or starts it again once it has ended.
-    public func start(columns: Int, rows: Int) {
+    public func start(columns: Int, rows: Int) { start(columns: columns, rows: rows, again: false) }
+
+    private func start(columns: Int, rows: Int, again: Bool) {
         guard pty == nil else { return resize(columns: columns, rows: rows) }
         resize(columns: columns, rows: rows)
         exitCode = nil
         problem = nil
         started = Date()
-        (hasMarks, showsPrompt, command, programStatus, workingSince, busySince, hasRested) = (false, false, nil, nil, nil, nil, false)
+        // A command there went on without us.
+        if !again { (hasMarks, showsPrompt, command, programStatus, workingSince, busySince, hasRested) = (false, false, nil, nil, nil, nil, false) }
+        retry += 1
+        link = lasting.map { _ in Link(showsWords: !again) }
         signals = SignalReader()
         do {
             let argv: [String], folder: String?
@@ -177,12 +199,12 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
                 argv = program ?? [Self.shell, "-l"]
                 folder = wanted.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil } ?? Folder.home
             case .ssh(let target, _, let command):
-                argv = try SSH.shell(target, command: command)
+                argv = try lasting.map { try SSH.lasting(target, $0) } ?? SSH.shell(target, command: command)
                 folder = Folder.home
             }
             let pty = try Pty(argv, environment: Self.environment(marks: marksCommands && program == nil && !isRemote), folder: folder, columns: grid.columns, rows: grid.rows)
             self.pty = pty
-            pty.start { [weak self] in self?.receive($0) } exit: { [weak self] in self?.finish($0) }
+            pty.start { [weak self] in self?.arrive($0) } exit: { [weak self] in self?.finish($0) }
         } catch {
             problem = error.localizedDescription
             exitCode = -1
@@ -194,6 +216,122 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// The window's terminal has a size. Starts the shell the first time, and leaves one that has ended alone.
     public func appear(columns: Int, rows: Int) {
         if pty == nil && exitCode == nil { start(columns: columns, rows: rows) } else { resize(columns: columns, rows: rows) }
+    }
+
+    // MARK: Lasting
+
+    private func arrive(_ data: Data) {
+        guard link != nil else { return receive(data) }
+        for event in link!.reader.read(data) {
+            guard link != nil else { if case .plain(let words) = event { receive(words) }; continue }
+            switch event {
+            case .plain(let words):
+                link!.words = Data((link!.words + words).suffix(1 << 14))
+                link!.wordsCame = Date()
+                if link!.showsWords { receive(words) }
+                if link!.words.range(of: Data(Lasting.missing.utf8)) != nil, !link!.isAttached {
+                    // An ordinary terminal after all.
+                    let typed = link!.typed
+                    link = nil
+                    pty?.send(typed)
+                }
+            case .began:
+                link!.isAttached = true
+                pty?.send(Lasting.size(grid.columns, grid.rows) + Lasting.ask)
+                // A tmux that can't say still has a terminal to use.
+                let this = retry
+                Main.after(8) { [weak self] in if let self, retry == this, link?.isAttached == true, !link!.isReady { useAsItIs() } }
+            case .answer(let lines):
+                if lines.first?.starts(with: Data("umbra-state ".utf8)) == true { link!.answers = [lines] } else if link!.answers != nil { link!.answers!.append(lines) }
+                if let all = link!.answers, all.count == 4 { link!.answers = nil; draw(all) }
+            case .output(let data):
+                // What came before the picture is in it.
+                guard link!.isReady else { continue }
+                let data = link!.questions.without(data)
+                for (ending, isOn) in [("h", true), ("l", false)] {
+                    if let last = data.range(of: Data("\u{1b}[?2004\(ending)".utf8), options: .backwards), data.range(of: Data("\u{1b}[?2004\(isOn ? "l" : "h")".utf8), in: last.upperBound..<data.endIndex) == nil { pastes = isOn }
+                }
+                if !data.isEmpty { receive(data) }
+            case .ended(let why): link!.end = why
+            }
+        }
+    }
+
+    /// Connected: shows the terminal as it is there, with what it printed meanwhile.
+    private func draw(_ answers: [[Data]]) {
+        guard let now = Lasting.Picture(answers) else { return }
+        let isNew = made != nil && made != 0 && made != now.made, wasAway = made != nil
+        link!.isReady = true
+        (made, attempts, isRetrying) = (now.made, 0, false)
+        let (text, background) = colors()
+        pty?.send(Lasting.colors(text: text.description, background: background.description, pane: now.pane) + Lasting.keys(link!.typed))
+        link!.typed = Data()
+        if isNew {
+            // What was here stays above it.
+            (command, programStatus, pastes) = (nil, nil, nil)
+            say("The other computer restarted or ended this terminal, so this is a new one.")
+            show(Data((String(repeating: "\r\n", count: grid.rows) + "\u{1b}[H").utf8))
+        } else { show(Data("\u{1b}c\u{1b}[3J".utf8)) }
+        show(now.drawn(pastes: now.isAtPrompt || now.isFullScreen || pastes == true))
+        if output != nil { marked?(.redrawn) }
+        if wasAway, !isNew, isInCommand {
+            if now.isAtPrompt {
+                // It ended while we were away, so nobody said how.
+                let seconds = command!.seconds
+                endCommand(nil)
+                happened(.ended(nil, seconds: seconds))
+            } else { caught += Data("\r\n[Umbra was disconnected here, so some output is missing]\r\n".utf8) }
+        }
+        changed()
+    }
+
+    /// Without what's there already. Ctrl-L has the program draw it.
+    private func useAsItIs() {
+        (link!.isReady, made, attempts, isRetrying) = (true, made ?? 0, 0, false)
+        pty?.send(Lasting.keys(Data([12]) + link!.typed))
+        link!.typed = Data()
+        changed()
+    }
+
+    /// The connection went, not the terminal. Tries again, less and less often.
+    private func reconnect() {
+        if attempts == 0 { say(made == nil ? "Umbra can't reach \(title) yet, and keeps trying. Press Return to try now." : "Connection lost. \(title) keeps this running, and Umbra is reconnecting. Press Return to try now.") }
+        isRetrying = true
+        let wait = [1, 2, 5, 10, 20, 30][min(attempts, 5)], this = retry
+        attempts += 1
+        Main.after(Double(wait)) { [weak self] in if let self, isRetrying, pty == nil, retry == this { start(columns: grid.columns, rows: grid.rows, again: true) } }
+        changed()
+    }
+
+    /// ssh may have stopped to ask for a password while reconnecting.
+    func watchConnection() {
+        guard let link, isRetrying, !link.isAttached, !link.showsWords, !link.words.isEmpty, pty?.hidesTyping == true || Date().timeIntervalSince(link.wordsCame) > 2 else { return }
+        self.link!.showsWords = true
+        receive(link.words)
+    }
+
+    /// Whether it goes on without Umbra.
+    var outlastsUmbra: Bool { lasting != nil && (link?.isAttached == true || isRetrying || isKept && link != nil) }
+    public var isReconnecting: Bool { isRetrying }
+
+    /// Ends it on the other computer too.
+    func endThere() {
+        guard outlastsUmbra, let lasting, case .ssh(let target, _, _) = place else { return hangUp() }
+        (ended, isRetrying, made) = ({ _ in }, false, nil)
+        if link?.isAttached == true, let pty {
+            pty.send(Data("kill-session\n".utf8))
+            Main.after(3) { pty.hangUp() }
+        } else {
+            pty?.hangUp()
+            Main.background { if let argv = try? SSH.ending(target, lasting) { _ = try? Command.run(argv, seconds: 20) } } then: { _ in }
+        }
+    }
+
+    /// To the program, wherever it is.
+    private func put(_ data: Data) {
+        guard let link else { pty?.send(data); return }
+        // Until then only ssh listens, and only when it has asked something: a question has no line end.
+        if !link.isAttached, pty?.hidesTyping == true || link.showsWords && ![nil, 10].contains(link.words.last) { pty?.send(data) } else if link.isReady { pty?.send(Lasting.keys(data)) } else { self.link!.typed += data }
     }
 
     private func receive(_ data: Data) {
@@ -215,6 +353,11 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             caught.append(data)
             if caught.count > 2 << 20 { caught = Data(caught.suffix(1 << 20)) }
         }
+        show(data)
+    }
+
+    /// Without taking it for what a command printed.
+    private func show(_ data: Data) {
         recent.append(data)
         if recent.count > 1 << 20 {
             let kept = recent.suffix(1 << 19)
@@ -256,7 +399,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             // At a prompt it's only the shell's answer to a key.
             if !hasMarks || isInCommand { happened(.rang) }
         case .message(let words): happened(.asked(words))
-        case .statusQuestion(let ending): if Self.answersStatus { pty?.send(Data("\u{1b}]7501;?\(ending)".utf8)) }
+        case .statusQuestion(let ending): if Self.answersStatus { put(Data("\u{1b}]7501;?\(ending)".utf8)) }
         case .status(let status): heed(status)
         }
         if output != nil, let mark = Self.mark(signal, command) { marked?(mark) }
@@ -318,8 +461,15 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     private func finish(_ code: Int32) {
         pty = nil
-        (command, programStatus) = (nil, nil)
         exitCode = code
+        if let link, link.end == nil, made != nil || isKept && code == 255 {
+            // Trying forever where it's refused could lock you out there.
+            let words = String(decoding: link.words, as: UTF8.self)
+            if !["Permission denied", "verification failed", "HAS CHANGED"].contains(where: words.contains) { return reconnect() }
+            if !link.showsWords { receive(link.words) }
+        }
+        isRetrying = false
+        (command, programStatus) = (nil, nil)
         for index in notes.steps.indices where notes.steps[index].status == .running { notes.steps[index].status = .ran }
         ended(code)
         changed()
@@ -327,31 +477,37 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     /// Says how it ended, in the terminal, for one that stays open.
     func sayEnded() {
-        let words = program != nil ? "That didn't work. Press Return to try again, or close this tab." : isRemote ? "Disconnected from \(title). Press Return to connect again." : "The shell ended (\(exitCode ?? 0)). Press Return to start another."
+        let words = link?.end?.contains("detached") == true ? "This terminal was opened in another Umbra. Press Return to bring it back here." : program != nil ? "That didn't work. Press Return to try again, or close this tab." : isRemote ? "Disconnected from \(title). Press Return to connect again." : "The shell ended (\(exitCode ?? 0)). Press Return to start another."
+        say(words)
+    }
+
+    private func say(_ words: String) {
         // Out of any full-screen program's screen and colors first. Leaving goes back to the saved place, so save this one.
-        receive(Data("\u{1b}7\u{1b}[?1049l\u{1b}[?25h\u{1b}[0m\r\n\u{1b}[2m\(words)\u{1b}[0m\r\n".utf8))
+        (newlines, received, lastOutput) = (newlines + 2, received + words.utf8.count, Date())
+        show(Data("\u{1b}7\u{1b}[?1049l\u{1b}[?25h\u{1b}[0m\r\n\u{1b}[2m\(words)\u{1b}[0m\r\n".utf8))
     }
 
     /// What you type.
     public func send(_ data: Data) {
-        guard let pty else {
-            if exitCode != nil, data.contains(13) { start(columns: grid.columns, rows: grid.rows) }
+        guard pty != nil else {
+            if exitCode != nil, data.contains(13) { start(columns: grid.columns, rows: grid.rows, again: isRetrying) }
             return
         }
-        pty.send(data)
+        put(data)
     }
 
     public func resize(columns: Int, rows: Int) {
         guard columns > 0, rows > 0, (columns, rows) != grid else { return }
         grid = (columns, rows)
         pty?.resize(columns: columns, rows: rows)
+        if link?.isAttached == true { pty?.send(Lasting.size(columns, rows)) }
         screen?.resize(columns: columns, rows: rows)
     }
 
     /// Whether it went wrong, rather than being left. A shell's code alone doesn't say: it's the last command's.
-    var failed: Bool { isRemote && exitCode == 255 || exitCode != 0 && Date().timeIntervalSince(started) < 2 }
+    var failed: Bool { link?.end?.isEmpty == false || isRemote && exitCode == 255 || exitCode != 0 && Date().timeIntervalSince(started) < 2 }
 
-    public func hangUp() { ended = { _ in }; pty?.hangUp() }
+    public func hangUp() { (ended, isRetrying, made) = ({ _ in }, false, nil); pty?.hangUp() }
 
     public var isRunning: Bool { pty != nil }
     /// A program you'd lose by closing this.
@@ -398,7 +554,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     /// Takes it all back, and interrupts anything the AI started.
     public func stopSharing() {
-        if notes.steps.contains(where: { $0.status == .running && $0.byAI }) { pty?.send(Data([3])) }
+        if notes.steps.contains(where: { $0.status == .running && $0.byAI }) { put(Data([3])) }
         isShared = false
         screen = nil
         mode = .recommend
@@ -433,12 +589,12 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// Types a command and presses Return. `anyway` is for you, when you know what's running.
     func type(_ command: String, anyway: Bool = false) throws {
         let line = try Safety.checkCommand(command)
-        guard let pty else { throw RunProblem.ended }
+        guard pty != nil else { throw RunProblem.ended }
         if state == .waitingForPassword { throw RunProblem.password }
         if state == .running && !anyway { throw RunProblem.busy }
         lastSent = Date()
         // Clears a half-typed line, so the two don't run together.
-        pty.send(Data((state == .running ? "" : "\u{15}").utf8) + Data(line.utf8) + Data([13]))
+        put(Data((state == .running ? "" : "\u{15}").utf8) + Data(line.utf8) + Data([13]))
     }
 
     /// The Run button, or the AI where you allow it.

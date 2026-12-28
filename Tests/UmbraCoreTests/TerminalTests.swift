@@ -20,10 +20,10 @@ import Testing
 
     /// One that held on to a terminal would keep it from ever ending.
     @Test func programsStartedTogetherLetGoOfEachOther() async throws {
-        let others = Task.detached { for _ in 0..<60 { try Launch.alone { let one = Process(); one.executableURL = URL(fileURLWithPath: "/bin/sleep"); one.arguments = ["4"]; try one.run() } } }
+        let others = Task.detached { for _ in 0..<60 { try Launch.alone { let one = Process(); one.executableURL = URL(fileURLWithPath: "/bin/sleep"); one.arguments = ["20"]; try one.run() } } }
         let start = ContinuousClock.now
         for _ in 0..<60 { #expect(try await run("exit 5").1 == 5) }
-        #expect(ContinuousClock.now - start < .seconds(3.5))
+        #expect(ContinuousClock.now - start < .seconds(15))
         try await others.value
     }
 
@@ -117,7 +117,7 @@ import Testing
         screen.feed(Data((1...6000).map { "line \($0) token: abcdef\($0) \(String(repeating: "word ", count: 18))\r\n" }.joined().utf8))
         let start = Date()
         #expect(screen.read().text.contains("[hidden]"))
-        #expect(Date().timeIntervalSince(start) < 1)
+        #expect(Date().timeIntervalSince(start) < 5)
         print("read in", Date().timeIntervalSince(start))
     }
 

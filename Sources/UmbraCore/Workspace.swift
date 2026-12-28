@@ -113,6 +113,10 @@ public indirect enum Split: Equatable, Sendable {
         saveTabs()
         isTicking = false
         server?.stop()
+        // Nothing would bring them back, so none is left running unseen.
+        let ending = settings.restoresTabs ? [] : sessions.values.filter(\.outlastsUmbra)
+        for session in ending { session.endThere() }
+        if !ending.isEmpty { Thread.sleep(forTimeInterval: 0.5) }
         for session in sessions.values { session.hangUp() }
         for tab in tabs { tab.files?.close() }
         if updater.willOpenAgain { Updates.openAgain() }
@@ -120,7 +124,7 @@ public indirect enum Split: Equatable, Sendable {
 
     private func tick() {
         guard isTicking else { return }
-        for session in sessions.values { session.watch(); if session.isShared { session.tick() } }
+        for session in sessions.values { session.watch(); session.watchConnection(); if session.isShared { session.tick() } }
         Main.after(0.4) { [weak self] in self?.tick() }
     }
 
@@ -138,6 +142,23 @@ public indirect enum Split: Equatable, Sendable {
     private func keep<T>(_ store: Store<T>, _ value: T) {
         do { try store.save(value) } catch { window?.tell("Umbra couldn't save that", error.localizedDescription) }
     }
+
+    // MARK: Lasting terminals
+
+    /// Another computer you can have terminals last on. A host that runs a command of its own is left to that.
+    public struct Lasts: Identifiable, Equatable { public let id: String, name: String }
+    public var canLast: [Lasts] {
+        var seen: Set<String> = []
+        let all = devices.filter { !$0.isMe && $0.takesSSH && $0.system != "windows" }.map { Lasts(id: $0.target(config).label, name: $0.name) }
+            + hosts.filter { $0.command.isEmpty }.map { Lasts(id: SSHTarget($0).label, name: $0.name) }
+        return all.filter { seen.insert($0.id).inserted }
+    }
+    public func lasts(on id: String) -> Bool { settings.lasting.contains(id) }
+    public func setLasts(_ isOn: Bool, on id: String) { settings.lasting = settings.lasting.filter { $0 != id } + (isOn ? [id] : []) }
+    private func lasts(_ place: Session.Place) -> Bool { if case .ssh(let target, _, "") = place { lasts(on: target.label) } else { false } }
+
+    /// Terminals with something to lose when Umbra closes.
+    public var busyCount: Int { sessions.values.filter { $0.isBusy && !(settings.restoresTabs && $0.outlastsUmbra) }.count }
 
     // MARK: Tabs and splits
 
@@ -157,11 +178,13 @@ public indirect enum Split: Equatable, Sendable {
         changed()
     }
 
-    private func makeSession(_ place: Session.Place, openedBy: String? = nil) -> Session {
+    private func makeSession(_ place: Session.Place, openedBy: String? = nil, lasting: String? = nil) -> Session {
         count += 1
         let session = Session(id: "s\(count)", place: place, openedBy: openedBy)
         sessions[session.id] = session
         session.marksCommands = settings.marksCommands
+        session.lasting = lasting ?? (lasts(place) ? Lasting.newName() : nil)
+        session.colors = { [weak self] in self?.window.map { ($0.theme.text, $0.theme.background) } ?? (RGB(0xffffff), RGB(0)) }
         session.changed = { [weak self] in self?.changed() }
         session.happened = { [weak self, weak session] in if let session { self?.heed($0, in: session) } }
         session.ended = { [weak self, weak session] _ in
@@ -264,10 +287,10 @@ public indirect enum Split: Equatable, Sendable {
             return
         }
         let ids = index == nil ? [tab.focused] : tab.split?.sessions ?? []
-        let busy = ids.compactMap { sessions[$0] }.filter(\.isBusy)
-        let close: @MainActor @Sendable () -> Void = { [weak self] in for id in ids { self?.sessions[id]?.hangUp(); self?.remove(id) } }
+        let busy = ids.compactMap { sessions[$0] }.filter { $0.isBusy || $0.outlastsUmbra }
+        let close: @MainActor @Sendable () -> Void = { [weak self] in for id in ids { self?.sessions[id]?.endThere(); self?.remove(id) } }
         if busy.isEmpty { close() } else {
-            window?.confirm("Close “\(busy[0].title)”?", busy[0].isRemote ? "You'll be disconnected." : "A program is still running in it.", yes: "Close", then: close)
+            window?.confirm("Close “\(busy[0].title)”?", busy[0].isReconnecting ? "Umbra can't reach the other computer now, so the terminal may keep running there." : busy[0].outlastsUmbra ? "This ends it on the other computer too, with anything running in it. To leave it running, quit Umbra instead. It comes back when you open Umbra again." : busy[0].isRemote ? "You'll be disconnected." : "A program is still running in it.", yes: "Close", then: close)
         }
     }
 
@@ -375,7 +398,8 @@ public indirect enum Split: Equatable, Sendable {
 
     private struct SavedTab: Codable, Equatable {
         indirect enum Node: Codable, Equatable {
-            case one(Session.Place, String)
+            /// Where, your name for it, and tmux's name for one that lasts.
+            case one(Session.Place, String, String? = nil)
             case two(Axis, Node, Node)
         }
         var root: Node
@@ -387,7 +411,7 @@ public indirect enum Split: Equatable, Sendable {
     public func saveTabs() {
         func node(_ split: Split) -> SavedTab.Node? {
             switch split {
-            case .one(let id): return sessions[id].flatMap { $0.program == nil ? $0 : nil }.map { .one($0.restored, $0.customTitle) }
+            case .one(let id): return sessions[id].flatMap { $0.program == nil ? $0 : nil }.map { .one($0.restored, $0.customTitle, $0.lasting) }
             case .two(let axis, let a, let b):
                 guard let a = node(a) else { return node(b) }
                 guard let b = node(b) else { return a }
@@ -403,8 +427,9 @@ public indirect enum Split: Equatable, Sendable {
     private func restore() {
         func split(_ node: SavedTab.Node) -> Split {
             switch node {
-            case .one(let place, let title):
-                let session = makeSession(place)
+            case .one(let place, let title, let lasting):
+                let session = makeSession(place, lasting: lasting)
+                session.isKept = lasting != nil
                 session.customTitle = title
                 return .one(session.id)
             case .two(let axis, let a, let b): return .two(axis, split(a), split(b))
@@ -495,7 +520,7 @@ public indirect enum Split: Equatable, Sendable {
             return (status.state == .working ? "\(app) is working" : "\(app) needs you", nil)
         }
         switch session.state {
-        case .ended: return ("Ended", nil)
+        case .ended: return (session.isReconnecting ? "Reconnecting" : "Ended", nil)
         case .waitingForPassword: return ("Waiting for a password", nil)
         case .running where !session.isRemote: return ("Running", nil)
         default: return (session.isRemote ? "Connected" : "Ready", nil)

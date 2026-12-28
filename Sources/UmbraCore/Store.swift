@@ -84,6 +84,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var tellsWhenNeeded = true
     /// How long a command takes, in seconds, before its end is news.
     public var longCommand = 10
+    /// The devices and hosts whose terminals outlast the connection, by address.
+    public var lasting: [String] = []
     /// A version you didn't want.
     public var skippedUpdate = ""
 
@@ -107,6 +109,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         tellsWhenDone = value(.tellsWhenDone, tellsWhenDone)
         tellsWhenNeeded = value(.tellsWhenNeeded, tellsWhenNeeded)
         longCommand = min(3600, max(1, value(.longCommand, longCommand)))
+        lasting = value(.lasting, lasting)
         skippedUpdate = value(.skippedUpdate, skippedUpdate)
     }
 

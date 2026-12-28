@@ -123,6 +123,15 @@ struct SettingsView: View {
                 Toggle("Mark each command as worked or failed", isOn: settings.marksCommands)
                 Text("Alerts come only when you're looking elsewhere. Marks start in new tabs, in zsh and bash. Over SSH, choose Shell > Set Up Command Marks once for each computer.").font(.caption).foregroundStyle(.secondary)
             }
+            if !model.workspace.canLast.isEmpty {
+                Section("Terminals on other devices") {
+                    Text("Keep them running if the connection drops or Umbra quits:")
+                    ForEach(model.workspace.canLast) { one in
+                        Toggle(one.name, isOn: Binding(get: { model.workspace.lasts(on: one.id) }, set: { model.workspace.setLasts($0, on: one.id) }))
+                    }
+                    Text("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Updates") {
                 let updater = model.workspace.updater
                 Toggle("Check for updates once a day", isOn: settings.checksForUpdates)

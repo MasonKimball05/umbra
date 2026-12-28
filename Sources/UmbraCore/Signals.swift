@@ -151,7 +151,10 @@ public struct Notice: Equatable, Sendable {
 }
 
 /// Where a command begins or ends, passed to the window's terminal in step with the output.
-public enum CommandMark: Equatable, Sendable { case prompt, started, ended(Int32?, seconds: Double?) }
+public enum CommandMark: Equatable, Sendable { case prompt, started, ended(Int32?, seconds: Double?)
+    /// Everything was written again, so lines may have moved.
+    case redrawn
+}
 
 /// The lines of a terminal on screen, counted from the first it ever had.
 @MainActor public protocol TerminalRows: AnyObject {
@@ -180,6 +183,9 @@ public enum CommandMark: Equatable, Sendable { case prompt, started, ended(Int32
     public func heed(_ mark: CommandMark, at row: Int, in terminal: TerminalRows) {
         switch mark {
         case .prompt: prompt = row
+        case .redrawn:
+            prompt = nil
+            refit(in: terminal)
         case .started:
             // A prompt may begin with an empty line, and clearing the screen moves it.
             let lines = prompt.map { $0 < row ? Array($0..<row) : [] } ?? []
