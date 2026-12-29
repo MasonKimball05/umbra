@@ -38,7 +38,13 @@ import Testing
         let lines = Updates.changes(body)
         #expect(lines.count == 3 && lines[0] == "Faster tabs" && lines[1] == "See the guide")
         #expect(!lines[2].unicodeScalars.contains { $0.value == 0x202e || $0.value == 0x1b })
-        #expect(Updates.changes((1...50).map { "- line \($0)" }.joined(separator: "\n")).count == 8)
+        #expect(Updates.changes((1...50).map { "- line \($0)" }.joined(separator: "\n")).count == 40)
+    }
+
+    @Test func aMacThatsTooOldIsTold() {
+        func needs(_ line: String, _ have: String?) -> String? { Updates.needs("- A\n\n\(line)\n", have: have) }
+        #expect(needs("<!-- needs macOS 27.0 -->", "26.4.1") == "macOS 27" && needs("<!-- needs macOS 26.0 -->", "26.0.0") == nil)
+        #expect(needs("", "26.0") == nil && needs("<!-- needs macOS 27.0 -->", nil) == nil)
     }
 
     @Test func aChangedFileIsNoticed() throws {

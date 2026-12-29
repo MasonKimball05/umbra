@@ -21,7 +21,7 @@ enum Lasting {
         """)
     }
     static func ending(_ name: String) -> String { "exec sh -c " + quoted("PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; \(tmux) kill-session -t =\(name)") }
-    private static func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+    private static func quoted(_ text: String) -> String { SSH.quoted(text) }
 
     // MARK: Asking
 

@@ -1,0 +1,173 @@
+import CGtk
+import Foundation
+import UmbraCore
+
+@MainActor final class WebAppsPage: Page {
+    private unowned let owner: AppWindow
+    private let opened = column(6), top = row(8), problem = label("", "warning", wraps: true, selectable: true), list = column(0), entry = gtk_entry_new()!, wrong = label("", "warning"), byHand = row(8)
+    private var drawn: [String: String] = [:]
+
+    init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
+        self.owner = owner
+        super.init("Web Apps", owner, width: 560, height: 520, closed: closed)
+        gtk_entry_set_placeholder_text(the(entry), "8080")
+        gtk_editable_set_width_chars(OpaquePointer(entry), 7)
+        gtk_editable_set_max_width_chars(OpaquePointer(entry), 7)
+        umbra_call(entry, "Port")
+        let go: @MainActor () -> Void = { [unowned self] in
+            let answer = self.owner.workspace.webApps.open(typed: text(of: entry))
+            gtk_label_set_text(the(wrong), answer ?? "")
+            if answer == nil { set(entry, "") }
+        }
+        on(entry, "activate", go)
+        for part in [label("Another port"), entry, button("Open", "plain", run: go), wrong] { add(part, to: byHand) }
+        for part in [label("Pages your other computers serve, opened in your browser through SSH. Only this computer can reach them, and they close when Umbra does.", "muted", wraps: true), opened, top, problem, grows(scrolls(list), down: true), byHand] { add(part, to: body) }
+        draw()
+    }
+
+    private func when(_ part: String, _ now: String, _ draw: () -> Void) { if drawn[part] != now { drawn[part] = now; draw() } }
+
+    func draw() {
+        let workspace = owner.workspace, apps = workspace.webApps
+        when("open", apps.tunnels.map { "\($0.id) \($0.name) \($0.state) \($0.page)" }.joined()) {
+            empty(opened)
+            gtk_widget_set_visible(opened, apps.tunnels.isEmpty ? 0 : 1)
+            add(label("Open now", "title"), to: opened)
+            for tunnel in apps.tunnels {
+                let words = grows(column(1, label(tunnel.name), label("\(tunnel.machine.name), port \(tunnel.listener.port). \(tunnel.words)", "muted", "detail")))
+                let show = button("Show", "main", "compact") { apps.show(tunnel) }, close = button("Close", "plain", "compact") { apps.stop(tunnel) }
+                gtk_widget_set_sensitive(show, tunnel.state == .open ? 1 : 0)
+                gtk_widget_set_tooltip_text(show, "Show it in your browser")
+                gtk_widget_set_tooltip_text(close, "Close the connection. The app itself goes on there.")
+                for part in [show, close] { gtk_widget_set_valign(part, GTK_ALIGN_CENTER) }
+                add(styled(row(8, words, show, close), "command"), to: opened)
+            }
+        }
+        when("top", "\(workspace.machines) \(apps.machine?.id ?? "") \(apps.isLooking)") {
+            empty(top)
+            add(label("On", "title"), to: top)
+            add(styled(menuButton(apps.machine?.name ?? "Choose a device", workspace.machines.map { machine in .item(machine.name + (machine.isOnline ? "" : " (offline)")) { apps.look(at: machine) } }), "picker"), to: top)
+            if apps.isLooking {
+                let spinner = gtk_spinner_new()!
+                add(spinner, to: top)
+                gtk_spinner_set_spinning(the(spinner), 1)
+            }
+            add(grows(label(apps.isLooking ? "Looking for what's running" : "", "muted")), to: top)
+            if let machine = apps.machine {
+                let again = button("Look Again", "plain", "compact") { apps.look(at: machine) }
+                gtk_widget_set_sensitive(again, apps.isLooking ? 0 : 1)
+                gtk_widget_set_valign(again, GTK_ALIGN_CENTER)
+                add(again, to: top)
+            }
+        }
+        gtk_label_set_text(the(problem), apps.problem ?? "")
+        gtk_widget_set_visible(problem, apps.problem == nil ? 0 : 1)
+        gtk_widget_set_visible(byHand, apps.machine == nil ? 0 : 1)
+        let rows = apps.rows
+        when("list", "\(rows) \(apps.machine?.id ?? "") \(apps.isLooking) \(apps.problem == nil) \(apps.tunnels.isEmpty)") {
+            empty(list)
+            for one in rows {
+                let name = label(one.name), detail = grows(label(one.detail, "muted", "detail"))
+                let open = button("Open", "plain", "compact") { if let machine = apps.machine { apps.open(one.listener, on: machine, name: one.name) } }
+                umbra_call(open, "Open \(one.name)")
+                add(pads(row(8, name, detail, open), 2, 5), to: list)
+                add(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL)!, to: list)
+            }
+            if rows.isEmpty, apps.machine != nil, !apps.isLooking, apps.problem == nil { add(label(apps.tunnels.isEmpty ? "Nothing there is waiting for connections." : "Nothing else there is waiting for connections.", "muted"), to: list) }
+        }
+    }
+}
+
+@MainActor final class RunsPage: Page {
+    private unowned let owner: AppWindow
+    private let snippet = column(8), devices = column(6), foot = column(0), ran = label("", "code", "muted"), cards = gtk_flow_box_new()!, hint = label("What each device prints shows here, side by side.", "muted")
+    private let shown: Widget
+    private var drawn: [String: String] = [:], parts: [String: (state: Widget, text: Widget, copy: Widget)] = [:]
+
+    init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
+        self.owner = owner
+        gtk_flow_box_set_selection_mode(the(cards), GTK_SELECTION_NONE)
+        gtk_flow_box_set_homogeneous(the(cards), 1)
+        gtk_flow_box_set_max_children_per_line(the(cards), 4)
+        gtk_flow_box_set_column_spacing(the(cards), 10)
+        gtk_flow_box_set_row_spacing(the(cards), 10)
+        shown = grows(column(10, ran, grows(scrolls(cards), down: true)), down: true)
+        super.init("Run on Several Devices", owner, width: 900, height: 560, closed: closed)
+        let left = grows(column(12, label("Snippet", "title"), snippet, label("Devices", "title"), grows(scrolls(devices), down: true), label("It can't answer questions there, such as sudo asking for a password.", "muted", "detail", wraps: true), foot), across: false, down: true)
+        gtk_widget_set_size_request(left, 230, -1)
+        gtk_label_set_xalign(the(hint), 0.5)
+        add(grows(row(20, left, grows(hint, down: true), shown), down: true), to: body)
+        draw()
+    }
+
+    private func when(_ part: String, _ now: String, _ draw: () -> Void) { if drawn[part] != now { drawn[part] = now; draw() } }
+
+    func draw() {
+        let workspace = owner.workspace, runs = workspace.runs
+        let machines = [workspace.thisMachine] + workspace.machines, chosen = machines.filter { runs.chosen.contains($0.id) }
+        when("snippet", "\(workspace.snippets) \(runs.snippet?.id ?? "") \(runs.isRunning)") {
+            empty(snippet)
+            guard !workspace.snippets.isEmpty else {
+                add(label("Save a command as a snippet first.", "muted", wraps: true), to: snippet)
+                return add(button("New Snippet…", "plain") { [unowned owner] in owner.edit(snippet: nil) }, to: snippet)
+            }
+            let menu = styled(menuButton(runs.snippet?.name ?? "Choose a snippet", workspace.snippets.map { one in .choice(one.name, one.id == runs.snippet?.id) { runs.snippet = one } }), "picker")
+            gtk_widget_set_sensitive(menu, runs.isRunning ? 0 : 1)
+            add(menu, to: snippet)
+            if let one = runs.snippet {
+                let words = label(one.command, "code", wraps: true, selectable: true)
+                gtk_label_set_lines(the(words), 5)
+                gtk_label_set_ellipsize(the(words), PANGO_ELLIPSIZE_END)
+                add(styled(words, "command"), to: snippet)
+            }
+            if let risk = runs.risk { add(label("⚠ \(risk)", "warning"), to: snippet) }
+        }
+        when("devices", "\(machines)") {
+            empty(devices)
+            for machine in machines {
+                let check = gtk_check_button_new_with_label(machine.name + (machine.isOnline ? "" : " (offline)"))!, held = UInt(bitPattern: check)
+                gtk_check_button_set_active(the(check), runs.chosen.contains(machine.id) ? 1 : 0)
+                on(check, "toggled") { runs.choose(machine, gtk_check_button_get_active(the(Widget(bitPattern: held)!)) != 0) }
+                if !machine.isOnline { gtk_widget_add_css_class(check, "muted") }
+                add(check, to: devices)
+            }
+        }
+        when("foot", "\(runs.isRunning) \(chosen.map(\.id)) \(runs.snippet?.command ?? "")") {
+            empty(foot)
+            if runs.isRunning { return add(button("Stop", "plain") { runs.stop() }, to: foot) }
+            let run = button(chosen.count < 2 ? "Run" : "Run on \(chosen.count) Devices", "main") { runs.run(on: chosen) }
+            gtk_widget_set_sensitive(run, chosen.isEmpty || runs.snippet == nil ? 0 : 1)
+            add(run, to: foot)
+        }
+        gtk_widget_set_visible(hint, runs.results.isEmpty ? 1 : 0)
+        gtk_widget_set_visible(shown, runs.results.isEmpty ? 0 : 1)
+        gtk_label_set_text(the(ran), runs.ran.replacingOccurrences(of: "\n", with: " ⏎ "))
+        // The cards once for each run, then only what's in them, so reading one isn't interrupted.
+        when("cards", "\(runs.round) \(runs.results.map(\.id))") {
+            gtk_flow_box_remove_all(the(cards))
+            parts = [:]
+            gtk_flow_box_set_min_children_per_line(the(cards), guint(min(2, runs.results.count)))
+            for one in runs.results {
+                let state = label("", "detail", wraps: true), text = label("", "code", wraps: true, selectable: true), id = one.id
+                let copy = button("Copy", "plain", "compact") { [unowned owner] in if let now = runs.results.first(where: { $0.id == id }) { owner.copy(now.text) } }
+                umbra_call(copy, "Copy what \(one.machine.name) printed")
+                gtk_widget_set_valign(copy, GTK_ALIGN_START)
+                gtk_label_set_yalign(the(text), 0)
+                let card = styled(column(8, row(8, grows(column(2, label(one.machine.name, "title"), state)), copy), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), grows(scrolls(text), down: true)), "command")
+                gtk_widget_set_size_request(card, 250, runs.results.count > 2 ? 210 : 400)
+                gtk_flow_box_append(the(cards), card)
+                parts[id] = (state, text, copy)
+            }
+        }
+        for one in runs.results {
+            guard let part = parts[one.id] else { continue }
+            when("card \(one.id)", "\(runs.round) \(one.state) \(one.text.count) \(one.text.hashValue)") {
+                gtk_label_set_text(the(part.state), one.words)
+                for name in ["good", "bad", "muted"] { gtk_widget_remove_css_class(part.state, name) }
+                gtk_widget_add_css_class(part.state, one.isGood ? "good" : one.isRunning || one.state == .stopped ? "muted" : "bad")
+                gtk_label_set_text(the(part.text), (one.isCut ? "Only the last part is shown.\n\n" : "") + one.shown)
+                gtk_widget_set_visible(part.copy, one.isRunning || one.text.isEmpty ? 0 : 1)
+            }
+        }
+    }
+}

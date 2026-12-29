@@ -30,11 +30,13 @@ public indirect enum Split: Equatable, Sendable {
 
 @MainActor public final class Tab: Identifiable {
     public nonisolated let id: Int
-    /// nil for a file browser.
+    /// nil for a file browser or a text file.
     public internal(set) var split: Split?
     public internal(set) var focused = ""
     public let files: FileBrowser?
-    init(id: Int, split: Split? = nil, files: FileBrowser? = nil) { self.id = id; self.split = split; self.files = files; focused = split?.sessions.first ?? "" }
+    /// A text file being read or changed.
+    public let document: TextDocument?
+    init(id: Int, split: Split? = nil, files: FileBrowser? = nil, document: TextDocument? = nil) { self.id = id; self.split = split; self.files = files; self.document = document; focused = split?.sessions.first ?? "" }
 }
 
 /// Things only a window can do.
@@ -61,6 +63,17 @@ public indirect enum Split: Equatable, Sendable {
     func jump(_ step: Int)
     /// A web page, in your browser.
     func open(_ page: String)
+    /// A folder, in the file manager.
+    func open(folder: String)
+    func showUpdate()
+    func showNews()
+    func showFeedback(crashed: Bool)
+    func showWebApps()
+    func showRuns()
+    /// A line of your own. Nothing happens if you change your mind.
+    func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void)
+    /// Asks where to save a file, or with no name which one to open. Nothing happens if you change your mind.
+    func pickFile(saving name: String?, in folder: String, then: @escaping @MainActor (String) -> Void)
     /// Without asking again.
     func closeWindow()
 }
@@ -79,22 +92,37 @@ public indirect enum Split: Equatable, Sendable {
     /// Why AIs can't connect, if they can't.
     public private(set) var aiProblem: String?
 
+    /// Your saved workspaces.
+    public private(set) var sets: [TabSet]
+
     public private(set) lazy var updater = Updater(self)
+    public private(set) lazy var webApps = WebApps { [weak self] in self?.changed() } show: { [weak self] in self?.window?.open($0) }
+    public private(set) lazy var runs = SnippetRuns { [weak self] in self?.changed() }
     var isOpen: Bool { isTicking }
 
     private let settingsStore = Store<Preferences>(name: "settings")
     private let hostStore = Store<[SavedHost]>(name: "hosts")
     private let snippetStore = Store<[Snippet]>(name: "snippets")
+    private let setStore = Store<[TabSet]>(name: "workspaces")
     private let tabStore = Store<[SavedTab]>(name: "tabs")
     private var count = 0
     private var server: AIServer?
     private var isTicking = false
     private var willTell = false
 
+    /// The version this one took over from, just now.
+    private let before: String?
+    /// Kept files that couldn't be read.
+    private var damaged: [String] = []
+    private var isTold = false
+
     public init() {
+        before = Versions.arrive()
         settings = settingsStore.load() ?? Preferences()
         hosts = hostStore.load() ?? []
         snippets = snippetStore.load() ?? []
+        sets = (setStore.load() ?? []).filter { !$0.tabs.isEmpty }
+        damaged = [settingsStore.isDamaged ? "settings" : nil, hostStore.isDamaged ? "hosts" : nil, snippetStore.isDamaged ? "snippets" : nil, setStore.isDamaged ? "workspaces" : nil].compactMap(\.self)
     }
 
     /// Opens last time's tabs, the way in for AIs and the list of devices.
@@ -102,11 +130,75 @@ public indirect enum Split: Equatable, Sendable {
         signal(SIGPIPE, SIG_IGN)
         if settings.restoresTabs { restore() }
         if tabs.isEmpty { newTab() }
-        do { server = try AIServer(self) } catch { aiProblem = error.localizedDescription }
+        do { server = try AIServer(self) } catch { aiProblem = error.localizedDescription; Log.add("AIs can't connect", error) }
         isTicking = true
         tick()
         refreshDevices()
         updater.begin()
+        Main.after(1) { [weak self] in self?.greet() }
+    }
+
+    /// The one thing worth saying at the start, if there is one.
+    private func greet() {
+        guard isTicking else { return }
+        if !damaged.isEmpty {
+            window?.choose("Umbra couldn't read your \(damaged.joined(separator: " or "))", "The file was damaged, so Umbra started without it. It's still in Umbra's folder, and a backup may have what you're missing.", ["Restore from Backup…", "Not Now"]) { [weak self] in if $0 == 0 { self?.restoreBackup() } }
+        } else if Crash.isRecent {
+            window?.choose("Umbra quit unexpectedly last time", settings.restoresTabs ? "Your tabs are back, most with new shells. A report helps to fix it. You see all of it first." : "A report helps to fix it. You see all of it first.", ["Write a Report…", "Not Now"]) { [weak self] in if $0 == 0 { self?.window?.showFeedback(crashed: true) } }
+        } else if !news.isEmpty { window?.showNews() }
+    }
+
+    /// What's new since the Umbra you had before.
+    public var news: [News] { before.map { News.since($0, News.everything) } ?? [] }
+
+    // MARK: Reports and backups
+
+    /// The technical part of a report, without the names of your computers.
+    public var details: String {
+        var mine: Set<String> = []
+        for host in hosts { mine.formUnion([host.name, host.address, host.user]) }
+        for device in devices { mine.formUnion([device.name, device.target(config).address]) }
+        mine.insert(Feedback.computer)
+        // The longest first, as one can be part of another.
+        let names: [String] = mine.sorted { $0.count > $1.count }
+        return Feedback.details(hiding: names)
+    }
+
+    public func showLogs() { window?.open(folder: Log.path) }
+
+    public func backUp() {
+        window?.pickFile(saving: "Umbra Backup \(Folder.stamp().prefix(10)).json", in: Folder.home) { [weak self] path in
+            guard let self else { return }
+            do { try Backup(settings: settings, hosts: hosts, snippets: snippets, workspaces: sets).write(to: URL(fileURLWithPath: path)) } catch {
+                Log.add("Backing up didn't work", error)
+                window?.tell("Umbra couldn't save the backup", error.localizedDescription)
+            }
+        }
+    }
+
+    /// Yours, or one of those Umbra makes before each new version.
+    public func restoreBackup() {
+        let own = FileManager.default.fileExists(atPath: Backup.folder.path) ? Backup.folder.path : Folder.home
+        window?.pickFile(saving: nil, in: own) { [weak self] path in
+            guard let self else { return }
+            do {
+                let found = try Backup.read(URL(fileURLWithPath: path))
+                window?.confirm("Restore this backup?", "It's from \(found.made.formatted(date: .long, time: .shortened)), with your settings, \(found.words). They take the place of what you have now, and Umbra keeps a copy of that. Hosts, snippets and workspaces can run commands, so only restore a backup that's yours.", yes: "Restore") { [weak self] in self?.use(found) }
+            } catch { window?.tell("Umbra can't restore that", error.localizedDescription) }
+        }
+    }
+
+    func use(_ found: Backup) {
+        do { try Backup.putBy("before restoring") } catch {
+            Log.add("Restoring didn't work", error)
+            window?.tell("Umbra couldn't keep a copy of what you have", "Nothing was changed. \(error.localizedDescription)")
+            return
+        }
+        if let new = found.settings { settings = new }
+        if let new = found.hosts { hosts = new; keep(hostStore, new) }
+        if let new = found.snippets { snippets = new; keep(snippetStore, new) }
+        if let new = found.workspaces { sets = new.filter { !$0.tabs.isEmpty }; keep(setStore, sets) }
+        changed()
     }
 
     public func end() {
@@ -119,7 +211,9 @@ public indirect enum Split: Equatable, Sendable {
         if !ending.isEmpty { Thread.sleep(forTimeInterval: 0.5) }
         for session in sessions.values { session.hangUp() }
         for tab in tabs { tab.files?.close() }
-        if updater.willOpenAgain { Updates.openAgain() }
+        webApps.stopAll()
+        runs.stop()
+        updater.finish()
     }
 
     private func tick() {
@@ -140,7 +234,11 @@ public indirect enum Split: Equatable, Sendable {
     }
 
     private func keep<T>(_ store: Store<T>, _ value: T) {
-        do { try store.save(value) } catch { window?.tell("Umbra couldn't save that", error.localizedDescription) }
+        do { try store.save(value); isTold = false } catch {
+            Log.add("Umbra couldn't save your \(store.name)", error)
+            // Once, not at every change.
+            if !isTold { isTold = true; window?.tell("Umbra couldn't save your \(store.name)", "Changes are lost when Umbra quits. \(error.localizedDescription)") }
+        }
     }
 
     // MARK: Lasting terminals
@@ -160,6 +258,101 @@ public indirect enum Split: Equatable, Sendable {
     /// Terminals with something to lose when Umbra closes.
     public var busyCount: Int { sessions.values.filter { $0.isBusy && !(settings.restoresTabs && $0.outlastsUmbra) }.count }
 
+    /// Files you've changed and not saved.
+    public var unsaved: [TextDocument] { tabs.compactMap(\.document).filter(\.isEdited) }
+
+    /// What you'd lose if Umbra closed now, or nil.
+    public var leaving: String? {
+        let files = unsaved, busy = busyCount
+        var words: [String] = []
+        if files.count == 1 { words.append("What you've changed in “\(files[0].name)” isn't saved, and will be lost.") }
+        if files.count > 1 { words.append("\(files.count) files have changes that aren't saved. They will be lost.") }
+        if busy == 1 { words.append("A terminal is still busy or connected, and will be closed.") }
+        if busy > 1 { words.append("\(busy) terminals are still busy or connected, and will be closed.") }
+        if runs.isRunning { words.append("A snippet is still running on your devices.") }
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
+
+    // MARK: Computers
+
+    /// What can be reached without a terminal: your devices, then saved hosts that aren't among them.
+    public var machines: [Machine] {
+        var seen: Set<String> = []
+        let own = devices.filter { !$0.isMe && $0.takesSSH && $0.system != "windows" }.map { Machine(target: $0.target(config), name: $0.name, isOnline: $0.isOnline) }
+        return (own + hosts.map { Machine(target: SSHTarget($0), name: $0.name, isOnline: true) }).filter { seen.insert($0.id).inserted }
+    }
+    public var thisMachine: Machine { Machine(target: nil, name: "This Computer", isOnline: true) }
+    public func machine(_ device: Device) -> Machine? { let id = device.target(config).label; return device.isMe ? nil : machines.first { $0.id == id } }
+    public func machine(_ host: SavedHost) -> Machine { let id = SSHTarget(host).label; return machines.first { $0.id == id } ?? Machine(target: SSHTarget(host), name: host.name, isOnline: true) }
+
+    /// The web apps on it, or on the one in front of you, or the last one looked at.
+    public func showWebApps(_ machine: Machine? = nil) {
+        var wanted = machine
+        if wanted == nil, case .ssh(let target, _, _) = session?.place { wanted = machines.first { $0.target == target } }
+        if let wanted, wanted.id != webApps.machine?.id || !webApps.isLooking { webApps.look(at: wanted) }
+        else if webApps.machine == nil, let only = machines.first(where: \.isOnline) { webApps.look(at: only) }
+        window?.showWebApps()
+    }
+
+    public func showRuns(_ snippet: Snippet? = nil) {
+        if !runs.isRunning { runs.snippet = snippet ?? runs.snippet.flatMap { old in snippets.first { $0.id == old.id } } ?? snippets.first }
+        window?.showRuns()
+    }
+
+    // MARK: Saved workspaces
+
+    /// The tabs open now, under a name. Under one that's taken, it takes that one's place.
+    public func saveSet() {
+        let now = savedTabs(isFresh: true)
+        guard !now.isEmpty else { window?.tell("There's nothing to save", "A workspace keeps terminals. Files and web apps aren't part of it."); return }
+        window?.askText("Save these tabs as a workspace", "Opening it later opens the same terminals and splits, on the same devices. Files aren't part of it.", "") { [weak self] name in
+            guard let self else { return }
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            guard let old = sets.first(where: { $0.name.lowercased() == name.lowercased() }) else { return put(TabSet(name: name, tabs: now)) }
+            replace(old, with: now)
+        }
+    }
+    /// With the tabs open now.
+    public func replace(_ old: TabSet) {
+        let now = savedTabs(isFresh: true)
+        guard !now.isEmpty else { window?.tell("There's nothing to save", "A workspace keeps terminals, and none is open."); return }
+        replace(old, with: now)
+    }
+    private func replace(_ old: TabSet, with tabs: [SavedTab]) {
+        window?.confirm("Replace the workspace “\(old.name)”?", "It had \(old.words). It will have the tabs open now.", yes: "Replace") { [weak self] in var new = old; new.tabs = tabs; self?.put(new) }
+    }
+    public func rename(_ old: TabSet) {
+        window?.askText("Rename workspace", "", old.name) { [weak self] name in
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            var new = old
+            new.name = name
+            self?.put(new)
+        }
+    }
+    private func put(_ set: TabSet) {
+        if let index = sets.firstIndex(where: { $0.id == set.id }) { sets[index] = set } else { sets.append(set) }
+        sets.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        keep(setStore, sets)
+        changed()
+    }
+    public func delete(_ set: TabSet) {
+        window?.confirm("Delete the workspace “\(set.name)”?", "Your open tabs stay as they are.", yes: "Delete") { [weak self] in
+            guard let self else { return }
+            sets.removeAll { $0.id == set.id }
+            keep(setStore, sets)
+            changed()
+        }
+    }
+
+    /// Beside the tabs that are open. None is closed.
+    public func open(_ set: TabSet) {
+        let first = tabs.count
+        append(set.tabs)
+        select(first)
+    }
+
     // MARK: Tabs and splits
 
     public var tab: Tab? { tabs.indices.contains(selected) ? tabs[selected] : nil }
@@ -169,7 +362,7 @@ public indirect enum Split: Equatable, Sendable {
         if let session, session.isShared { return session }
         return tab?.split?.sessions.lazy.compactMap { self.sessions[$0] }.first { $0.isShared }
     }
-    public func title(_ tab: Tab) -> String { tab.files != nil ? "Files" : sessions[tab.focused]?.title ?? "" }
+    public func title(_ tab: Tab) -> String { tab.document.map { $0.name + ($0.isEdited ? " •" : "") } ?? (tab.files != nil ? "Files" : sessions[tab.focused]?.title ?? "") }
 
     private func add(_ tab: Tab, select: Bool = true) {
         let place = tabs.isEmpty ? 0 : selected + 1
@@ -248,12 +441,22 @@ public indirect enum Split: Equatable, Sendable {
             if let place, tabs[index].files?.right.place != place { tabs[index].files?.right.go(to: place) }
             return changed()
         }
-        let browser = FileBrowser { [weak self] in self?.changed() }
+        let browser = FileBrowser { [weak self] in self?.changed() } edit: { [weak self] in self?.edit($0, $1) }
         browser.left.go(to: .here)
         if let place { browser.right.go(to: place) }
         count += 1
         add(Tab(id: count, files: browser))
     }
+
+    /// A text file, in a tab of its own. One that's open already comes to the front.
+    public func edit(_ place: FilePlace, _ path: String) {
+        if let index = tabs.firstIndex(where: { $0.document?.place == place && $0.document?.path == path }) { return select(index) }
+        let document = TextDocument(place, path, self)
+        count += 1
+        add(Tab(id: count, document: document))
+        document.load()
+    }
+    public var document: TextDocument? { tab?.document }
 
     public func select(_ index: Int) { if tabs.indices.contains(index), index != selected { selected = index; changed() } }
     public func selectNext(_ step: Int) { if !tabs.isEmpty { select((selected + step + tabs.count) % tabs.count) } }
@@ -281,6 +484,13 @@ public indirect enum Split: Equatable, Sendable {
     /// Closes the terminal in front, or the whole tab, asking first if something's running.
     public func close(tab index: Int? = nil) {
         guard let tab = index.map({ tabs.indices.contains($0) ? tabs[$0] : nil }) ?? tab else { return }
+        if let document = tab.document {
+            guard document.isEdited else { return drop(tab) }
+            window?.choose("Save “\(document.name)” before closing?", "What you've changed is lost otherwise.", ["Save", "Don't Save", "Cancel"]) { [weak self] in
+                if $0 == 0 { document.save { self?.drop(tab) } } else if $0 == 1 { self?.drop(tab) }
+            }
+            return
+        }
         if let files = tab.files {
             let close: @MainActor @Sendable () -> Void = { [weak self] in files.close(); self?.drop(tab) }
             if files.isCopying { window?.confirm("Stop copying?", "Files are still being copied. The ones already done stay.", yes: "Stop", then: close) } else { close() }
@@ -396,19 +606,17 @@ public indirect enum Split: Equatable, Sendable {
 
     // MARK: Restoring
 
-    private struct SavedTab: Codable, Equatable {
-        indirect enum Node: Codable, Equatable {
-            /// Where, your name for it, and tmux's name for one that lasts.
-            case one(Session.Place, String, String? = nil)
-            case two(Axis, Node, Node)
-        }
-        var root: Node
-    }
-
     private var lastSaved: [SavedTab]?
 
     /// At the end, and now and then in case there's no proper end.
     public func saveTabs() {
+        let now = settings.restoresTabs ? savedTabs(isFresh: false) : []
+        guard now != lastSaved else { return }
+        lastSaved = now
+        keep(tabStore, now)
+    }
+
+    private func savedTabs(isFresh: Bool) -> [SavedTab] {
         func node(_ split: Split) -> SavedTab.Node? {
             switch split {
             case .one(let id): return sessions[id].flatMap { $0.program == nil ? $0 : nil }.map { .one($0.restored, $0.customTitle, $0.lasting) }
@@ -418,13 +626,12 @@ public indirect enum Split: Equatable, Sendable {
                 return .two(axis, a, b)
             }
         }
-        let now = settings.restoresTabs ? tabs.compactMap { $0.split.flatMap(node).map(SavedTab.init) } : []
-        guard now != lastSaved else { return }
-        lastSaved = now
-        keep(tabStore, now)
+        return tabs.compactMap { $0.split.flatMap(node).map { SavedTab(root: isFresh ? $0.fresh : $0) } }
     }
 
-    private func restore() {
+    private func restore() { append(tabStore.load() ?? []) }
+
+    private func append(_ saved: [SavedTab]) {
         func split(_ node: SavedTab.Node) -> Split {
             switch node {
             case .one(let place, let title, let lasting):
@@ -435,8 +642,8 @@ public indirect enum Split: Equatable, Sendable {
             case .two(let axis, let a, let b): return .two(axis, split(a), split(b))
             }
         }
-        for saved in tabStore.load() ?? [] {
-            let root = split(saved.root)
+        for one in saved {
+            let root = split(one.root)
             count += 1
             tabs.append(Tab(id: count, split: root))
         }
@@ -510,6 +717,7 @@ public indirect enum Split: Equatable, Sendable {
 
     /// What a tab is doing, in a few words, and how far along an AI's steps are.
     public func status(_ tab: Tab) -> (words: String, progress: Double?) {
+        if let document = tab.document { return (document.isSaving ? "Saving" : document.isEdited ? "Not saved" : "On \(document.place.name)", nil) }
         guard let session = sessions[tab.focused] else { return (tab.files == nil ? "" : "Files", nil) }
         let steps = session.isShared ? session.notes.steps : [], behind = steps.filter { ![.todo, .running].contains($0.status) }.count
         if let running = steps.first(where: { $0.status == .running }) { return ("Running \(running.command.prefix(60))", Double(behind) / Double(steps.count)) }
@@ -535,7 +743,7 @@ public indirect enum Split: Equatable, Sendable {
         public let kind: Kind
         public let run: @MainActor () -> Void
         /// What it's about, for its picture.
-        public enum Kind: Sendable { case command, tab, host, files, snippet, look, ai }
+        public enum Kind: Sendable { case command, tab, host, files, snippet, look, ai, web, tabs }
         public var id: String { title + "\n" + detail }
     }
 
@@ -553,10 +761,19 @@ public indirect enum Split: Equatable, Sendable {
             action("Close Terminal") { [weak self] in self?.close() },
             action("New Host") { [weak self] in self?.window?.edit(host: nil) },
             action("New Snippet") { [weak self] in self?.window?.edit(snippet: nil) },
+            action("Save Tabs as Workspace", "To open them together again", .tabs) { [weak self] in self?.saveSet() },
+            action("Web Apps on Your Devices", "Open one in your browser", .web) { [weak self] in self?.showWebApps() },
+            action("Run a Snippet on Several Devices", "", .snippet) { [weak self] in self?.showRuns() },
             action("Settings") { [weak self] in self?.window?.showSettings() },
             action("Check for Updates", "You have \(Umbra.version)") { [weak self] in self?.updater.checkAndTell() },
+            action("What's New", "In each version of Umbra") { [weak self] in self?.window?.showNews() },
+            action("Send Feedback", "Report a problem or ask for something") { [weak self] in self?.window?.showFeedback(crashed: false) },
+            action("Show Logs", "Errors and crashes, kept on this computer") { [weak self] in self?.showLogs() },
+            action("Back Up Settings", "With your hosts, snippets and workspaces") { [weak self] in self?.backUp() },
+            action("Restore from Backup") { [weak self] in self?.restoreBackup() },
         ]
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
+        if let document, document.isEdited { all.insert(action("Save \(document.name)", document.place.name, .files) { document.save() }, at: 0) }
         if let session {
             if session.canSetUp { all.append(action("Set Up Command Marks on \(session.isRemote ? session.title : "This Computer")", "Alerts and results") { [weak self] in self?.setUp(session) }) }
             all.append(session.isShared
@@ -569,9 +786,19 @@ public indirect enum Split: Equatable, Sendable {
         all += devices.filter { !$0.isMe && $0.takesSSH }.map { device in action("Files on \(device.name)", device.isOnline ? "" : "Offline", .files) { [weak self] in self.map { $0.openFiles(.device($0.fileTarget(device), name: device.name)) } } }
         all += hosts.map { host in action("Files on \(host.name)", "", .files) { [weak self] in self?.openFiles(.device(SSHTarget(host), name: host.name)) } }
         all += snippets.map { snippet in action(snippet.name, snippet.runs ? "Run snippet" : "Type snippet", .snippet) { [weak self] in self?.use(snippet) } }
+        all += sets.map { set in action(set.name, "Open workspace, \(set.words)", .tabs) { [weak self] in self?.open(set) } }
+        all += machines.map { machine in action("Web Apps on \(machine.name)", machine.isOnline ? "" : "Offline", .web) { [weak self] in self?.showWebApps(machine) } }
+        all += webApps.remembered.map { one in action(one.name, "Web app on \(one.machine.name)", .web) { [weak self] in self?.openWebApp(one.listener, on: one.machine, name: one.name) } }
         all += Layout.allCases.filter { $0 != settings.layout }.map { layout in action("Layout: \(layout.name)", layout.words, .look) { [weak self] in self?.settings.use(layout) } }
         all += Theme.all.map { theme in action("Theme: \(theme.name)", theme.isDark ? "Dark" : "Light", .look) { [weak self] in self?.use(theme) } }
         return all
+    }
+
+    /// With its window, which says how it's going.
+    private func openWebApp(_ listener: Listener, on machine: Machine, name: String) {
+        if webApps.machine?.id != machine.id { webApps.look(at: machine) }
+        webApps.open(listener, on: machine, name: name)
+        window?.showWebApps()
     }
 
     func fileTarget(_ device: Device) -> SSHTarget { device.target(config) }

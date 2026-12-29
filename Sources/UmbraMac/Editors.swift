@@ -133,13 +133,15 @@ struct SettingsView: View {
                 }
             }
             Section("Updates") {
-                let updater = model.workspace.updater
                 Toggle("Check for updates once a day", isOn: settings.checksForUpdates)
-                HStack {
-                    Text(updater.words).foregroundStyle(.secondary)
-                    Spacer()
-                    if let title = updater.button { Button(title == "Update" ? "Update…" : title) { updater.show() }.disabled(title == "Updating…") } else { Button("Check Now") { updater.check(asked: true) }.disabled(updater.state == .checking) }
-                }
+                Toggle("Download updates and install them when I quit", isOn: settings.installsUpdates).disabled(!model.workspace.settings.checksForUpdates)
+                updates
+            }
+            Section("Backup and help") {
+                labeled("Your settings, hosts, snippets and workspaces in one file") { Button("Back Up…") { model.workspace.backUp() }; Button("Restore…") { model.workspace.restoreBackup() } }
+                Text("Umbra also keeps a copy before each new version. Restore opens those.").font(.caption).foregroundStyle(.secondary)
+                labeled("Something wrong, or an idea?") { Button("Show Logs") { model.workspace.showLogs() }; Button("Send Feedback…") { model.showFeedback(crashed: false) } }
+                labeled("What each version brought") { Button("What's New…") { model.showNews() } }
             }
             Section("AI") {
                 if let problem = model.workspace.aiProblem { Text(problem).foregroundStyle(.red) }
@@ -148,6 +150,17 @@ struct SettingsView: View {
                 Text("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.").font(.caption).foregroundStyle(.secondary)
             }
         }.formStyle(.grouped).frame(width: 560, height: 560)
+    }
+
+    private var updates: some View {
+        let updater = model.workspace.updater
+        return labeled(updater.words) {
+            if let title = updater.button { Button(title == "Update" ? "Update…" : title) { updater.show() } } else { Button("Check Now") { updater.check(asked: true) }.disabled(updater.state == .checking) }
+        }
+    }
+
+    private func labeled<Buttons: View>(_ words: String, @ViewBuilder _ buttons: () -> Buttons) -> some View {
+        HStack { Text(words).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true); Spacer(); buttons() }
     }
 
     private func iconTile(_ icon: AppIcon) -> some View {

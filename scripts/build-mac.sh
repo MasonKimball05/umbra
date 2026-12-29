@@ -30,7 +30,7 @@ if [ ! -e Resources/Umbra.icns ] || [ scripts/icons.swift -nt Resources/Umbra.ic
     mkdir -p Resources/icons
     for look in $(sed -n 's/^    ("\([a-z]*\)", .*/\1/p' scripts/icons.swift); do "$set/../draw" "$look" "Resources/icons/$look.png" 512; done
 fi
-cp -R Resources/Umbra.icns Resources/icons "$app/Contents/Resources/"
+cp -R Resources/Umbra.icns Resources/icons CHANGELOG.md "$app/Contents/Resources/"
 if [ -n "${UMBRA_SIGN:-}" ]; then
     # For others, with a Developer ID: what's inside first, then the app.
     codesign --force --options runtime --timestamp --sign "$UMBRA_SIGN" "$app/Contents/MacOS/umbra-mcp"

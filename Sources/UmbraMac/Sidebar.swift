@@ -27,11 +27,11 @@ struct Sidebar: View {
     }
 }
 
-/// Your devices, saved hosts and snippets. Each layout shows them in its own place.
+/// Your saved workspaces, devices, hosts and snippets. Each layout shows them in its own place.
 struct PlacesList: View {
-    enum Part { case devices, hosts, snippets }
+    enum Part { case workspaces, devices, hosts, snippets }
     @EnvironmentObject var model: AppModel
-    var parts: Set<Part> = [.devices, .hosts, .snippets]
+    var parts: Set<Part> = [.workspaces, .devices, .hosts, .snippets]
     var on: Theme?
     /// Called once something here has been used.
     var used: () -> Void = {}
@@ -55,26 +55,54 @@ struct PlacesList: View {
             heading("Hosts") { model.edit(host: nil) }
             if workspace.hosts.isEmpty { note("Save other computers you connect to.") }
             ForEach(workspace.hosts) { host in
-                Row(theme: theme, icon: "network", title: host.name, detail: SSHTarget(host).label, isLit: true, sides: terminal { workspace.open(host); used() } + [("Files", "Browse its files", { browse(host) })]) { workspace.open(host); used() }
+                Row(theme: theme, icon: "network", title: host.name, detail: SSHTarget(host).label, isLit: true, sides: terminal { workspace.open(host); used() } + [("Files", "Browse its files", { browse(host) })] + web(workspace.machine(host))) { workspace.open(host); used() }
                     .contextMenu {
                         Button("Open Terminal") { workspace.open(host) }
                         Button("Browse Files") { browse(host) }
+                        Button("Web Apps…") { workspace.showWebApps(workspace.machine(host)) }
                         Button("Edit…") { model.edit(host: host) }
                         Divider()
                         Button("Delete…", role: .destructive) { model.confirm("Delete “\(host.name)”?", "Only the saved entry goes. Nothing changes on that computer.", yes: "Delete") { workspace.delete(host) } }
                     }
             }
         }
-        if parts.contains(.snippets) {
+        if parts.contains(.snippets) { snippets }
+        if parts.contains(.workspaces) { sets }
+    }
+
+    private var sets: some View {
+        let workspace = model.workspace
+        return Group {
+            heading("Workspaces", adds: "Save Tabs") { used(); workspace.saveSet() }
+            if workspace.sets.isEmpty { note("Save the tabs you have open, to open them together again.") }
+            ForEach(workspace.sets) { set in
+                Row(theme: theme, icon: "square.stack", title: set.name, detail: set.words, isLit: true, sides: [("Open", "Open these tabs beside the ones you have", { workspace.open(set); used() })]) { workspace.open(set); used() }
+                    .contextMenu {
+                        Button("Open") { workspace.open(set) }
+                        Button("Replace with Open Tabs…") { workspace.replace(set) }
+                        Button("Rename…") { workspace.rename(set) }
+                        Divider()
+                        Button("Delete…", role: .destructive) { workspace.delete(set) }
+                    }
+            }
+        }
+    }
+
+    private var snippets: some View {
+        let workspace = model.workspace
+        return Group {
             heading("Snippets") { model.edit(snippet: nil) }
             if workspace.snippets.isEmpty { note("Keep commands you use often.") }
             ForEach(workspace.snippets) { snippet in
-                Row(theme: theme, icon: snippet.runs ? "play" : "text.cursor", title: snippet.name, detail: snippet.command.replacingOccurrences(of: "\n", with: " ⏎ "), isLit: true, sides: [("Edit", "Change this snippet", { model.edit(snippet: snippet) })]) { workspace.use(snippet); model.focusTerminal(); used() }
+                Row(theme: theme, icon: snippet.runs ? "play" : "text.cursor", title: snippet.name, detail: snippet.command.replacingOccurrences(of: "\n", with: " ⏎ "), isLit: true, sides: several(snippet) + [("Edit", "Change this snippet", { model.edit(snippet: snippet) })]) { workspace.use(snippet); model.focusTerminal(); used() }
                     .contextMenu {
+                        Button("Run on Several Devices…") { workspace.showRuns(snippet) }
                         Button("Edit…") { model.edit(snippet: snippet) }
                         Button("Delete…", role: .destructive) { model.confirm("Delete “\(snippet.name)”?", "This can't be undone.", yes: "Delete") { workspace.delete(snippet) } }
                     }
             }
+            // A roomy list has it on every row.
+            if on == nil, !workspace.snippets.isEmpty { Row(theme: theme, icon: "rectangle.split.2x1", title: "Run on Several Devices", detail: "See each result side by side", isLit: true, sides: []) { workspace.showRuns(); used() } }
         }
     }
 
@@ -93,16 +121,19 @@ struct PlacesList: View {
     private func terminal(_ run: @escaping () -> Void) -> [Door] { on == nil ? [] : [("Terminal", "Open a terminal on it", run)] }
     private func doors(_ device: Device) -> [Door] {
         let opens = device.isMe || device.takesSSH ? terminal { model.go(device); used() } : []
-        return opens + (device.isMe ? [] : [(device.takesSSH ? "Files" : "Send", device.takesSSH ? "Browse its files" : "Send it files", { model.files(device); used() })])
+        return opens + (device.isMe ? [] : [(device.takesSSH ? "Files" : "Send", device.takesSSH ? "Browse its files" : "Send it files", { model.files(device); used() })]) + web(model.workspace.machine(device))
     }
+
+    private func web(_ machine: Machine?) -> [Door] { on == nil || machine == nil ? [] : [("Web", "Open its web apps in your browser", { model.workspace.showWebApps(machine); used() })] }
+    private func several(_ snippet: Snippet) -> [Door] { on == nil ? [] : [("Run on…", "Run it on several devices at once", { model.workspace.showRuns(snippet); used() })] }
 
     private func browse(_ host: SavedHost) { model.workspace.openFiles(.device(SSHTarget(host), name: host.name)); used() }
 
-    private func heading(_ title: String, add: (() -> Void)? = nil) -> some View {
+    private func heading(_ title: String, adds: String = "Add", add: (() -> Void)? = nil) -> some View {
         HStack {
             Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(theme.faint.color)
             Spacer()
-            if let add { Button(action: add) { HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold)); Text("Add").font(.system(size: 11.5)) }.padding(.horizontal, 6).frame(height: 20).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(theme.faint.color).accessibilityLabel("Add to \(title)") }
+            if let add { Button(action: add) { HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold)); Text(adds).font(.system(size: 11.5)) }.padding(.horizontal, 6).frame(height: 20).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(theme.faint.color).accessibilityLabel(adds == "Add" ? "Add to \(title)" : adds) }
         }.padding(.leading, 10).padding(.trailing, 4).frame(height: 22).padding(.top, 14).padding(.bottom, 2)
     }
 
@@ -151,6 +182,7 @@ struct DeviceMenu: View {
     var body: some View {
         if device.isMe { Button("New Terminal") { model.workspace.newTab(.local(folder: nil)) } } else if device.takesSSH { Button("Open Terminal") { model.workspace.open(device) } }
         if !device.isMe { Button(device.takesSSH ? "Browse Files" : "Send Files…") { model.files(device) } }
+        if let machine = model.workspace.machine(device) { Button("Web Apps…") { model.workspace.showWebApps(machine) } }
         Button("Copy Address") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(device.address, forType: .string) }
     }
 }

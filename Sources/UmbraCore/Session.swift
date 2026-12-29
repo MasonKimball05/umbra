@@ -207,6 +207,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             pty.start { [weak self] in self?.arrive($0) } exit: { [weak self] in self?.finish($0) }
         } catch {
             problem = error.localizedDescription
+            Log.add("A terminal didn't start", error)
             exitCode = -1
             receive(Data("\u{1b}[31m\(error.localizedDescription)\u{1b}[0m\r\n".utf8))
         }

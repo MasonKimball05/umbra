@@ -10,6 +10,8 @@ import UmbraCore
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        Crash.begin()
+        NSSetUncaughtExceptionHandler { Log.add("\($0.name.rawValue): \($0.reason ?? "")") }
         workspace.window = model
         model.openSettings = { [weak self] in self?.showSettings(nil) }
         model.close = { [weak self] in self?.hasAgreed = true; self?.window.close() }
@@ -37,7 +39,7 @@ import UmbraCore
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ note: Notification) { workspace.end() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { mayQuit() }
-    func windowWillClose(_ note: Notification) { if note.object as? NSWindow === window { settingsWindow?.close() } }
+    func windowWillClose(_ note: Notification) { if note.object as? NSWindow === window { settingsWindow?.close(); model.pages.closeAll() } }
     func applicationDidBecomeActive(_ note: Notification) { workspace.looked() }
     func windowDidMiniaturize(_ note: Notification) { model.isMinimized = true }
     func windowDidDeminiaturize(_ note: Notification) { model.isMinimized = false; workspace.looked() }
@@ -46,11 +48,10 @@ import UmbraCore
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply { mayQuit() ? .terminateNow : .terminateCancel }
 
     private func mayQuit() -> Bool {
-        let busy = workspace.busyCount
-        guard !hasAgreed, busy > 0 else { return true }
+        guard !hasAgreed, let leaving = workspace.leaving else { return true }
         let alert = NSAlert()
         alert.messageText = "Quit Umbra?"
-        alert.informativeText = busy == 1 ? "A terminal is still busy or connected. It will be closed." : "\(busy) terminals are still busy or connected. They will be closed."
+        alert.informativeText = leaving
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         hasAgreed = alert.runModal() == .alertFirstButtonReturn
@@ -67,6 +68,7 @@ import UmbraCore
             holder.submenu = menu
             main.addItem(holder)
             if title == "Window" { NSApp.windowsMenu = menu }
+            if title == "Help" { NSApp.helpMenu = menu }
         }
         func item(_ title: String, _ action: Selector, _ key: String = "", _ keys: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -89,6 +91,10 @@ import UmbraCore
             item("Split Side by Side", #selector(splitSide), "d"),
             item("Split Top and Bottom", #selector(splitStacked), "d", [.command, .shift]), .separator(),
             item("Browse Files", #selector(browseFiles), "e", [.command, .shift]),
+            item("Save File", #selector(saveFile), "s"), .separator(),
+            item("Web Apps on Your Devices…", #selector(showWebApps), "b", [.command, .shift]),
+            item("Run on Several Devices…", #selector(showRuns), "r", [.command, .shift]), .separator(),
+            item("Save Tabs as Workspace…", #selector(saveTabs)),
             item("New Host…", #selector(newHost), "n", [.command, .shift]), .separator(),
             item("Share with AIs…", #selector(toggleAI), "a", [.command, .shift]),
             item("Set Up Command Marks…", #selector(setUpMarks)), .separator(),
@@ -118,6 +124,14 @@ import UmbraCore
             item("Next Tab", #selector(nextTab), "]", [.command, .shift]), item("Previous Tab", #selector(previousTab), "[", [.command, .shift]),
             item("Next Split", #selector(nextSplit), right, [.command, .option]), item("Previous Split", #selector(previousSplit), left, [.command, .option]), .separator(),
         ] + (1...9).map { item($0 == 9 ? "Last Tab" : "Tab \($0)", #selector(goToTab), String($0), tag: $0) })
+        add("Help", [
+            item("What's New", #selector(showNews)), .separator(),
+            item("Send Feedback…", #selector(sendFeedback)),
+            item("Show Logs", #selector(showLogs)), .separator(),
+            item("Back Up Settings…", #selector(backUp)),
+            item("Restore from Backup…", #selector(restoreBackup)), .separator(),
+            item("Umbra on GitHub", #selector(openGitHub)),
+        ])
         return main
     }
 
@@ -125,7 +139,9 @@ import UmbraCore
         let session = workspace.session
         switch item.action {
         case #selector(setUpMarks): return session?.canSetUp == true
-        case #selector(copyLastOutput), #selector(previousCommand), #selector(nextCommand), #selector(find), #selector(findNext), #selector(findPrevious), #selector(clear), #selector(splitSide), #selector(splitStacked): return session != nil
+        case #selector(copyLastOutput), #selector(previousCommand), #selector(nextCommand), #selector(clear), #selector(splitSide), #selector(splitStacked): return session != nil
+        case #selector(find), #selector(findNext), #selector(findPrevious): return session != nil || workspace.document?.isOpen == true
+        case #selector(saveFile): return workspace.document?.isEdited == true
         case #selector(toggleSidebar): item.state = workspace.settings.showsSidebar ? .on : .off
         case #selector(toggleNotes): item.state = model.showsNotes ? .on : .off; return session?.isShared == true
         case #selector(toggleAI): item.title = session?.isShared == true ? "Stop AI Access" : "Share with AIs…"; return session != nil
@@ -135,10 +151,20 @@ import UmbraCore
     }
 
     @objc func checkForUpdates() { workspace.updater.checkAndTell() }
+    @objc func showNews() { model.showNews() }
+    @objc func sendFeedback() { model.showFeedback(crashed: false) }
+    @objc func showLogs() { workspace.showLogs() }
+    @objc func backUp() { workspace.backUp() }
+    @objc func restoreBackup() { workspace.restoreBackup() }
+    @objc func openGitHub() { model.open("https://github.com/MasonKimball05/umbra") }
     @objc func newTab() { workspace.newTab(); model.focusTerminal() }
     @objc func splitSide() { workspace.split(.sideBySide); model.focusTerminal() }
     @objc func splitStacked() { workspace.split(.stacked); model.focusTerminal() }
     @objc func browseFiles() { workspace.openFiles() }
+    @objc func saveFile() { workspace.document?.save() }
+    @objc func showWebApps() { workspace.showWebApps() }
+    @objc func showRuns() { workspace.showRuns() }
+    @objc func saveTabs() { workspace.saveSet() }
     @objc func newHost() { model.edit(host: nil) }
     @objc func toggleAI() { if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) } }
     @objc func closeSession() { if let key = NSApp.keyWindow, key !== window { key.performClose(nil) } else { workspace.close() } }

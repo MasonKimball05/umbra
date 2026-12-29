@@ -100,7 +100,9 @@ struct Island: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             switch page {
-                            case .home: ForEach(Array(model.workspace.tabs.enumerated()), id: \.element.id) { Card(index: $0, tab: $1, theme: theme, done: close) }
+                            case .home:
+                                ForEach(Array(model.workspace.tabs.enumerated()), id: \.element.id) { Card(index: $0, tab: $1, theme: theme, done: close) }
+                                VStack(alignment: .leading, spacing: 0) { PlacesList(parts: [.workspaces], on: theme, used: close) }
                             case .places: VStack(alignment: .leading, spacing: 0) { PlacesList(parts: [.devices, .hosts], on: theme, used: close) }
                             case .snippets: VStack(alignment: .leading, spacing: 0) { PlacesList(parts: [.snippets], on: theme, used: close) }
                             }

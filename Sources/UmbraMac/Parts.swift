@@ -155,6 +155,7 @@ struct SideFoot: View {
             Rectangle().fill(model.theme.text.color.opacity(0.12)).frame(height: 1).padding(.horizontal, 8).padding(.bottom, 6)
             if model.workspace.updater.button != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
             Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help("Browse files (⇧⌘E)")
+            Button { model.workspace.showWebApps() } label: { SideLabel(icon: "globe", title: "Web Apps") }.buttonStyle(.plain).help("Open what runs on your other devices in your browser (⇧⌘B)")
             ThemeMenu { SideLabel(icon: "paintpalette", title: "Theme") }
             Button { model.showSettings() } label: { SideLabel(icon: "gearshape", title: "Settings") }.buttonStyle(.plain).help("Settings (⌘,)")
         }.padding(.horizontal, 6).padding(.bottom, 8)

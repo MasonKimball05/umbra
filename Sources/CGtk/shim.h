@@ -185,6 +185,33 @@ static inline void umbra_open(GtkWindow *parent, const char *address) {
     gtk_uri_launcher_launch(l, parent, NULL, NULL, NULL);
     g_object_unref(l);
 }
+static inline void umbra_open_folder(GtkWindow *parent, const char *path) {
+    GFile *f = g_file_new_for_path(path);
+    GtkFileLauncher *l = gtk_file_launcher_new(f);
+    gtk_file_launcher_launch(l, parent, NULL, NULL, NULL);
+    g_object_unref(l); g_object_unref(f);
+}
+static void umbra_picked(GObject *dialog, GAsyncResult *result, gpointer data) {
+    UmbraHook *hook = data;
+    gboolean saves = GPOINTER_TO_INT(g_object_get_data(dialog, "saves"));
+    GFile *f = saves ? gtk_file_dialog_save_finish(GTK_FILE_DIALOG(dialog), result, NULL) : gtk_file_dialog_open_finish(GTK_FILE_DIALOG(dialog), result, NULL);
+    char *path = f ? g_file_get_path(f) : NULL;
+    hook->text(hook->data, path ? path : "", 0);
+    g_free(path); if (f) g_object_unref(f); g_free(hook);
+}
+/// Asks for a file: to save as `name`, or one to open when that's NULL. Answers "" for none.
+static inline void umbra_pick(GtkWindow *parent, const char *title, const char *name, const char *folder, UmbraText call, gpointer data) {
+    GtkFileDialog *d = gtk_file_dialog_new();
+    GFile *f = g_file_new_for_path(folder);
+    UmbraHook *hook = g_new0(UmbraHook, 1);
+    hook->text = call; hook->data = data;
+    gtk_file_dialog_set_title(d, title);
+    gtk_file_dialog_set_initial_folder(d, f);
+    g_object_set_data(G_OBJECT(d), "saves", GINT_TO_POINTER(name != NULL));
+    if (name) { gtk_file_dialog_set_initial_name(d, name); gtk_file_dialog_save(d, parent, NULL, umbra_picked, hook); }
+    else gtk_file_dialog_open(d, parent, NULL, umbra_picked, hook);
+    g_object_unref(f); g_object_unref(d);
+}
 /// A hyphen added where a command wraps would look like part of it.
 static inline void umbra_no_hyphens(GtkLabel *label) {
     PangoAttrList *list = pango_attr_list_new();

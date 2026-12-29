@@ -26,8 +26,10 @@ typealias Layout = UmbraCore.Layout
     var openSettings: () -> Void = {}
     var close: () -> Void = {}
     private var views: [String: TerminalPane] = [:]
+    private var editors: [ObjectIdentifier: TextPane] = [:]
     private var lastFocus = ""
     private var watcher: NSObjectProtocol?
+    private(set) lazy var pages = Pages(self)
     private lazy var alerts = Alerts { [weak self] in self?.workspace.focus($0); NSApp.activate(); self?.focusTerminal() }
 
     init(_ workspace: Workspace) {
@@ -49,11 +51,20 @@ typealias Layout = UmbraCore.Layout
         return view
     }
 
+    func editor(_ document: TextDocument) -> TextPane {
+        if let pane = editors[ObjectIdentifier(document)] { return pane }
+        let pane = TextPane(document)
+        editors[ObjectIdentifier(document)] = pane
+        return pane
+    }
+
     private func restyle() { for view in views.values { view.style(theme, workspace.settings) } }
 
     func focusTerminal() {
         Main.after(0.03) { [weak self] in
-            guard let self, !showsPalette, let session = workspace.session, let view = views[session.id], let window = view.window else { return }
+            guard let self, !showsPalette else { return }
+            if let document = workspace.document, let view = editors[ObjectIdentifier(document)]?.view { view.window?.makeFirstResponder(view); return }
+            guard let session = workspace.session, let view = views[session.id], let window = view.window else { return }
             window.makeFirstResponder(view.terminal)
         }
     }
@@ -61,12 +72,19 @@ typealias Layout = UmbraCore.Layout
     func workspaceChanged() {
         objectWillChange.send()
         for id in views.keys where workspace.sessions[id] == nil { views.removeValue(forKey: id) }
+        let open = Set(workspace.tabs.compactMap { $0.document.map { ObjectIdentifier($0) } })
+        for id in editors.keys where !open.contains(id) { editors.removeValue(forKey: id) }
         restyle()
-        let focus = workspace.session?.id ?? ""
+        let focus = workspace.session?.id ?? workspace.document.map { "\($0.path) \($0.reading)" } ?? ""
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
     }
 
     func find(_ action: NSFindPanelAction) {
+        if let document = workspace.document, let view = editors[ObjectIdentifier(document)]?.view {
+            let item = NSMenuItem(), wanted: NSTextFinder.Action = action == .next ? .nextMatch : action == .previous ? .previousMatch : .showFindInterface
+            item.tag = wanted.rawValue
+            return view.performTextFinderAction(item)
+        }
         guard let session = workspace.session, let view = views[session.id] else { return }
         let item = NSMenuItem()
         item.tag = Int(action.rawValue)
@@ -99,6 +117,21 @@ typealias Layout = UmbraCore.Layout
     /// Whether the bar beside the island has room for words. An update's button needs some of it.
     func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.button == nil ? 0 : 60) }
     func open(_ page: String) { if let page = URL(string: page) { NSWorkspace.shared.open(page) } }
+    func open(folder: String) { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }
+    func showUpdate() { pages.show(UpdatePage.title, NSSize(width: 540, height: 400), UpdatePage()) }
+    func showNews() { pages.show(NewsPage.title, NSSize(width: 540, height: 480), NewsPage()) }
+    func showFeedback(crashed: Bool) { pages.show(crashed ? FeedbackPage.afterCrash : FeedbackPage.title, NSSize(width: 560, height: 430), FeedbackPage(hasCrashed: crashed, details: workspace.details)) }
+
+    func showWebApps() { pages.show(WebAppsPage.title, NSSize(width: 560, height: 520), WebAppsPage()) }
+    func showRuns() { pages.show(RunsPage.title, NSSize(width: 900, height: 560), RunsPage()) }
+    func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) { Ask.text(title, words, start, then: then) }
+
+    func pickFile(saving name: String?, in folder: String, then: @escaping @MainActor (String) -> Void) {
+        let panel = name == nil ? NSOpenPanel() : NSSavePanel()
+        if let name { panel.nameFieldStringValue = name } else { panel.directoryURL = URL(fileURLWithPath: folder) }
+        panel.allowedContentTypes = [.json]
+        panel.begin { answer in MainActor.assumeIsolated { if answer == .OK, let file = panel.url { then(file.path) } } }
+    }
 
     func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) {
         let alert = NSAlert()

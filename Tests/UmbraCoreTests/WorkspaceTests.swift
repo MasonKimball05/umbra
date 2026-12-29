@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import UmbraCore
 
-@MainActor private final class FakeWindow: WorkspaceWindow {
+@MainActor final class FakeWindow: WorkspaceWindow {
     var theme = Theme.all[0]
     var asked: [String] = [], says = true, closed = false
     func workspaceChanged() {}
@@ -20,7 +20,16 @@ import Testing
     func forget(notice session: String) { notices.removeAll { $0.session == session } }
     func copy(_ text: String) { copied = text }
     func jump(_ step: Int) {}
-    var answer = 0, opened = ""
+    var answer = 0, opened = "", shown: [String] = [], file: String?
+    func open(folder: String) { opened = folder }
+    func showUpdate() { shown.append("update") }
+    func showNews() { shown.append("news") }
+    func showWebApps() { shown.append("web apps") }
+    func showRuns() { shown.append("runs") }
+    var typed: String?
+    func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) { asked.append(title); if let typed { then(typed) } }
+    func showFeedback(crashed: Bool) { shown.append(crashed ? "crash" : "feedback") }
+    func pickFile(saving name: String?, in folder: String, then: @escaping @MainActor (String) -> Void) { if let file { then(file) } }
 }
 
 /// These share one folder of settings, so they take turns.
@@ -239,14 +248,12 @@ import Testing
         #expect(updater.state == .latest && updater.button == nil)
         updater.heard(.success(new), asked: false)
         #expect(updater.button == "Update" && window.asked.isEmpty)
-        // This copy is a test, so it can only show where to get the new one.
         updater.show()
-        #expect(window.asked == ["Umbra 9.1.0 is available"] && window.opened == new.page)
-        window.answer = 2
-        updater.show()
-        #expect(updater.button == "Update")
-        window.answer = 1
-        updater.show()
+        #expect(window.shown == ["update"] && updater.release == new)
+        // This copy is a test, so it can't install one.
+        updater.install()
+        #expect(window.told == ["Umbra can't install this itself"] && updater.state == .found(new))
+        updater.skip()
         #expect(updater.button == nil && workspace.settings.skippedUpdate == "9.1.0")
         updater.heard(.success(new), asked: false)
         #expect(updater.button == nil)

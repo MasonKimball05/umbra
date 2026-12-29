@@ -38,6 +38,7 @@ struct EclipseSide: View {
                             .foregroundStyle(theme.faint.color).padding(.horizontal, 10).frame(height: 36).contentShape(Rectangle())
                     }.buttonStyle(.plain).help("New tab (⌘T)")
                     VStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { TabRow(index: $0, tab: $1) } }
+                    PlacesList(parts: [.workspaces])
                 }.padding(.horizontal, 6).padding(.bottom, 8)
             }
             HStack(spacing: 0) { TerminalButtons(showsWords: true); Spacer(minLength: 0) }.padding(.leading, 10).padding(.vertical, 6)

@@ -19,6 +19,7 @@ var window: AppWindow?
 Session.answersStatus = true
 on(app, "activate") {
     if let window { return window.present() }
+    Crash.begin()
     umbra_allow_marks()
     window = AppWindow(app)
 }

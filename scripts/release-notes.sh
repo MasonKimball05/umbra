@@ -17,4 +17,6 @@ $changes
 **Ubuntu 26.04:** download the package for your processor (amd64 for Intel and AMD, arm64 for ARM), then run \`sudo apt install ./umbra_${wanted}_amd64.deb\` in the folder it's in.
 
 From then on, Umbra tells you about new versions and updates itself.
+
+<!-- needs macOS $(sed -n 's:.*LSMinimumSystemVersion</key><string>\(.*\)</string>.*:\1:p' Resources/Info.plist) -->
 N

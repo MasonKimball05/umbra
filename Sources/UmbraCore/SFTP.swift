@@ -3,12 +3,12 @@ import Foundation
 /// The SFTP protocol (version 3) over a program's input and output, normally `ssh -s host sftp`. ssh does the signing in.
 final class SFTP: @unchecked Sendable {
     enum Kind: UInt8 {
-        case hello = 1, version, open, close, read, write, look, openFolder = 11, readFolder, remove, makeFolder, removeFolder, realPath, stat, rename
+        case hello = 1, version, open, close, read, write, look, set = 9, openFolder = 11, readFolder, remove, makeFolder, removeFolder, realPath, stat, rename
         case status = 101, handle, data, names, attributes
         case extended = 200
     }
 
-    struct Attributes { var size: UInt64?; var permissions: UInt32?; var modified: UInt32? }
+    struct Attributes { var size: UInt64?; var owner: UInt64?; var permissions: UInt32?; var modified: UInt32? }
     struct Failure: Error { var code: UInt32; var message: String }
 
     /// One question's answer, which may come after others.
@@ -39,7 +39,8 @@ final class SFTP: @unchecked Sendable {
             let flags = try number()
             var found = Attributes()
             if flags & 1 != 0 { found.size = try long() }
-            if flags & 2 != 0 { _ = try long() }
+            // The user and the group, in one.
+            if flags & 2 != 0 { found.owner = try long() }
             if flags & 4 != 0 { found.permissions = try number() }
             if flags & 8 != 0 { _ = try number(); found.modified = try number() }
             if flags & 0x8000_0000 != 0 { for _ in 0..<(try number()) { _ = try bytes(); _ = try bytes() } }
@@ -47,7 +48,7 @@ final class SFTP: @unchecked Sendable {
         }
     }
 
-    private let process = Process()
+    private let child: Child
     private let input = Launch.pipe(), output = Launch.pipe(), errors = Launch.pipe()
     private let lock = NSLock()
     private let sending = NSLock()
@@ -60,12 +61,8 @@ final class SFTP: @unchecked Sendable {
 
     init(_ argv: [String], explain: @escaping @Sendable (String) -> Error = { Problem($0.isEmpty ? "The connection closed." : $0) }) throws {
         self.explain = explain
-        process.executableURL = URL(fileURLWithPath: argv[0])
-        process.arguments = Array(argv.dropFirst())
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = errors
-        try Launch.alone { try process.run() }
+        child = Child(argv, input: input, output: output, errors: errors)
+        try child.run()
         let heard = DispatchSemaphore(value: 0)
         Thread.detachNewThread { [self] in
             while let part = Self.read(errors.fileHandleForReading.fileDescriptor, upTo: 4096), !part.isEmpty { lock.withLock { said = (said + part).suffix(8192) } }
@@ -78,7 +75,7 @@ final class SFTP: @unchecked Sendable {
             _ = try reader.number()
             while !reader.isEmpty { extensions.insert(try reader.text()); _ = try reader.bytes() }
         } catch {
-            process.terminate()
+            child.end()
             _ = heard.wait(timeout: .now() + 1)
             throw explain(lock.withLock { String(decoding: said, as: UTF8.self) })
         }
@@ -94,7 +91,7 @@ final class SFTP: @unchecked Sendable {
                 }
                 ticket?.ready.signal()
             }
-            process.terminate()
+            child.end()
             _ = heard.wait(timeout: .now() + 1)
             let waiting = lock.withLock {
                 closed = closed ?? explain(String(decoding: said, as: UTF8.self))
@@ -109,7 +106,7 @@ final class SFTP: @unchecked Sendable {
 
     func stop() {
         lock.withLock { closed = closed ?? Problem("The connection was closed.") }
-        if process.isRunning { process.terminate() }
+        child.end()
     }
 
     var isOpen: Bool { lock.withLock { closed == nil } }

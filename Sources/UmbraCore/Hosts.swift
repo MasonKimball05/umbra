@@ -89,13 +89,32 @@ public enum SSH {
         return start + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2"] + options(target) + ["-s", "--", target.address, "sftp"]
     }
 
+    private static let quiet = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2", "-o", "RemoteCommand=none"]
+
+    /// A command without a terminal, run by your own shell there with what it sets up when you sign in.
+    static func doing(_ target: SSHTarget, _ command: String) throws -> [String] {
+        try check(target)
+        return start + quiet + options(target) + ["--", target.address, "exec sh -c 'exec \"${SHELL:-/bin/sh}\" -lc \"$1\"' sh " + quoted(command)]
+    }
+
+    /// Only a port: from one on this computer that only this computer can reach, to one there.
+    /// Its own connection, so it's over when this ends.
+    static func forward(_ target: SSHTarget, from local: Int, to host: String, _ port: Int) throws -> [String] {
+        try check(target)
+        guard 1...65535 ~= local, 1...65535 ~= port else { throw Problem("A port is a number from 1 to 65535.") }
+        guard isAddress(host) else { throw Problem("“\(host)” isn't an address.") }
+        let there = host.contains(":") ? "[\(host)]" : host
+        return start + ["-N"] + quiet + ["-o", "ExitOnForwardFailure=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none"] + options(target) + ["-L", "127.0.0.1:\(local):\(there):\(port)", "--", target.address]
+    }
+    static func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+
     /// What ssh said, as something to do.
     static func explain(_ words: String, _ target: SSHTarget) -> Problem {
         let last = words.split(whereSeparator: \.isNewline).map(String.init).last { !$0.hasPrefix("**") } ?? ""
         let name = target.label
         if words.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") { return Problem("\(name) isn't the computer it was last time. Check why before connecting: its key changed.") }
         if words.contains("Host key verification failed") { return Problem("You haven't connected to \(name) before. Open a terminal to it first and check its key, then try again.") }
-        if words.contains("Permission denied") { return Problem("\(name) didn't accept your SSH key. Browsing files needs a key; passwords only work in a terminal.") }
+        if words.contains("Permission denied") { return Problem("\(name) didn't accept your SSH key. Umbra needs a key for this; passwords only work in a terminal.") }
         if words.contains("timed out") || words.contains("No route") || words.contains("is down") { return Problem("\(name) didn't answer. It may be off or offline.") }
         if words.contains("refused") { return Problem("\(name) is on but isn't accepting SSH.") }
         if words.contains("subsystem request failed") { return Problem("\(name) doesn't offer file access over SSH.") }
@@ -176,15 +195,9 @@ enum Command {
 
     /// Runs a program without a shell and collects what it prints.
     static func run(_ argv: [String], seconds: Double) throws -> Result {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: argv[0])
-        process.arguments = Array(argv.dropFirst())
-        let (out, err) = (Launch.pipe(), Launch.pipe())
-        process.standardOutput = out
-        process.standardError = err
-        process.standardInput = FileHandle.nullDevice
-        try Launch.alone { try process.run() }
-        let late = DispatchWorkItem { process.terminate() }
+        let (out, err) = (Launch.pipe(), Launch.pipe()), child = Child(argv, output: out, errors: err)
+        try child.run()
+        let late = DispatchWorkItem { child.end() }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: late)
         defer { late.cancel() }
         let words = Collected()
@@ -192,8 +205,7 @@ enum Command {
         Thread.detachNewThread { words.data = err.fileHandleForReading.readDataToEndOfFile(); done.signal() }
         let output = out.fileHandleForReading.readDataToEndOfFile()
         done.wait()
-        process.waitUntilExit()
-        return Result(code: process.terminationStatus, output: output, problem: String(decoding: words.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        return Result(code: child.wait(), output: output, problem: String(decoding: words.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
     private final class Collected: @unchecked Sendable { var data = Data() }
 }

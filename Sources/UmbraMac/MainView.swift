@@ -48,7 +48,8 @@ extension MainView {
     private func content(_ shared: Session?) -> some View {
         HStack(spacing: CGFloat(Look.gap)) {
             Group {
-                if let files = model.workspace.tab?.files { FilesView(files: files) }
+                if let document = model.workspace.document { EditorView(document: document).id(document.path + document.place.name) }
+                else if let files = model.workspace.tab?.files { FilesView(files: files) }
                 else if let tab = model.workspace.tab, let split = tab.split { SplitView(split: split, tab: tab, isWhole: true).id(tab.id) }
                 else { SwiftUI.Color.clear }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,7 +74,7 @@ extension MainView {
         isSelected = index == workspace.selected
         attention = workspace.attention(tab)
         isShared = tab.split?.sessions.contains { workspace.sessions[$0]?.isShared == true } ?? false
-        icon = isShared ? "sparkles" : tab.files != nil ? "folder" : workspace.sessions[tab.focused]?.isRemote == true ? "network" : "terminal"
+        icon = isShared ? "sparkles" : tab.document != nil ? "doc.text" : tab.files != nil ? "folder" : workspace.sessions[tab.focused]?.isRemote == true ? "network" : "terminal"
     }
 }
 
@@ -377,7 +378,7 @@ extension Workspace.Action {
     private static let own = ["New Tab": "plus", "Split Side by Side": "square.split.2x1", "Split Top and Bottom": "square.split.1x2", "Find in Terminal": "magnifyingglass", "Close Terminal": "xmark", "New Host": "network", "New Snippet": "text.badge.plus", "Settings": "gearshape", "Hide Sidebar": "sidebar.left", "Show Sidebar": "sidebar.left"]
     var icon: String {
         switch kind {
-        case .command: Self.own[title] ?? "command"; case .tab: "terminal"; case .host: "network"; case .files: "folder"; case .snippet: "text.cursor"; case .look: "paintpalette"; case .ai: "sparkles"
+        case .command: Self.own[title] ?? "command"; case .tab: "terminal"; case .host: "network"; case .files: "folder"; case .snippet: "text.cursor"; case .look: "paintpalette"; case .ai: "sparkles"; case .web: "globe"; case .tabs: "square.stack"
         }
     }
 }

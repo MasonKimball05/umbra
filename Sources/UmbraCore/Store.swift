@@ -78,6 +78,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var restoresTabs = true
     public var showsSidebar = true
     public var checksForUpdates = true
+    /// On the Mac: new versions download by themselves and go in when Umbra quits.
+    public var installsUpdates = false
     /// Has new shells say where commands start and end.
     public var marksCommands = true
     public var tellsWhenDone = true
@@ -105,6 +107,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         restoresTabs = value(.restoresTabs, restoresTabs)
         showsSidebar = value(.showsSidebar, showsSidebar)
         checksForUpdates = value(.checksForUpdates, checksForUpdates)
+        installsUpdates = value(.installsUpdates, installsUpdates)
         marksCommands = value(.marksCommands, marksCommands)
         tellsWhenDone = value(.tellsWhenDone, tellsWhenDone)
         tellsWhenNeeded = value(.tellsWhenNeeded, tellsWhenNeeded)
@@ -133,8 +136,11 @@ public struct Preferences: Codable, Equatable, Sendable {
 }
 
 /// One JSON file. A file that can't be read is kept beside the new one, never overwritten.
-struct Store<Value: Codable> {
+final class Store<Value: Codable> {
     let name: String
+    /// Whether there was one that made no sense.
+    private(set) var isDamaged = false
+    init(name: String) { self.name = name }
     private var file: URL { Folder.data.appendingPathComponent(name + ".json") }
 
     func load() -> Value? {
@@ -142,6 +148,8 @@ struct Store<Value: Codable> {
         if let value = try? JSONDecoder().decode(Value.self, from: data) { return value }
         let aside = file.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
         try? FileManager.default.moveItem(at: file, to: aside)
+        isDamaged = true
+        Log.add("The file with your \(name) couldn't be read. It's kept as \(aside.lastPathComponent)")
         return nil
     }
 

@@ -7,15 +7,16 @@ import UmbraCore
     let app: UnsafeMutablePointer<GtkApplication>
     let workspace = Workspace()
     let window: Widget
-    private let tabs = row(2), sideTabs = column(2), railTabs = column(6), chips = row(2), sidebar = column(0), eclipsePlaces = column(0), tiles = gtk_grid_new()!, railPlaces = column(6), notes = column(0), middle = gtk_stack_new()!, body = row(Look.gap)
+    private let tabs = row(2), sideTabs = column(2), railTabs = column(6), chips = row(2), sidebar = column(0), eclipsePlaces = column(0), eclipseSets = column(0), tiles = gtk_grid_new()!, railPlaces = column(6), notes = column(0), middle = gtk_stack_new()!, body = row(Look.gap)
     private let sidebarHolder: Widget, notesHolder: Widget, overlay = gtk_overlay_new()!
     private let css = gtk_css_provider_new()!
     private var drawn: [String: String] = [:]
     private var pages: [Int: (shape: String, page: Widget)] = [:]
     private var panes: [String: TerminalPane] = [:]
     private var files: [Int: FilesView] = [:]
+    private var editors: [Int: EditorView] = [:]
     private var palette: Palette?
-    private var finder: Widget?
+    private var finder: Widget?, findsInFile = false
     private var showsNotes = true { didSet { workspaceChanged() } }
     /// Steps opened to read in full.
     private var opened: Set<String> = []
@@ -33,6 +34,7 @@ import UmbraCore
     /// Closed: its parts no longer exist, though a shell ending or a timer may still have news for it.
     private var isGone = false
     private var settingsWindow: SettingsWindow?
+    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
 
@@ -63,6 +65,7 @@ import UmbraCore
         }
         func hide(_ words: [Widget]) { for one in words { gtk_widget_set_visible(one, 0) } }
         func filesButton() -> (button: Widget, words: Widget) { worded(image("folder-symbolic"), "Files", "Copy files between your devices (Ctrl+Shift+E)") { _ in act { $0.workspace.openFiles() } } }
+        func webButton() -> (button: Widget, words: Widget) { worded(image("web-browser-symbolic"), "Web Apps", "Open what runs on your other devices in your browser (Ctrl+Shift+B)") { _ in act { $0.workspace.showWebApps() } } }
         func themeButton() -> (button: Widget, words: Widget) { worded(image("applications-graphics-symbolic"), "Theme", "Change the colors") { button in act { openMenu(button, $0.themeMenu()) } } }
         func settingsWorded() -> (button: Widget, words: Widget) { worded(image("emblem-system-symbolic"), "Settings", "Settings (Ctrl+,)") { _ in act { $0.showSettings() } } }
         /// There only when there's a new Umbra.
@@ -77,7 +80,7 @@ import UmbraCore
         /// The foot of a sidebar.
         func foot() -> Widget {
             let all = column(0, styled(pads(row(), 8, 6), "rule"), pads(updateButton(), 4, 3))
-            for one in [filesButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
+            for one in [filesButton(), webButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
             gtk_widget_set_margin_start(all, 6); gtk_widget_set_margin_end(all, 6); gtk_widget_set_margin_bottom(all, 8)
             return all
         }
@@ -123,7 +126,7 @@ import UmbraCore
         let newTab = pressable(row(10, gtk_image_new_from_icon_name("list-add-symbolic"), label("New Tab")), "flat", "side-row") { act { $0.workspace.newTab() } }
         gtk_widget_set_tooltip_text(newTab, "New tab (Ctrl+Shift+T)")
         gtk_widget_set_focus_on_click(newTab, 0)
-        let down = pads(column(0, tiles, eclipsePlaces, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs), 6, 0)
+        let down = pads(column(0, tiles, eclipsePlaces, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs, eclipseSets), 6, 0)
         let sideActions = pads(row(2), 8, 4)
         _ = terminalButtons(sideActions)
         eclipseSide = column(0, moves(sideHead), where_, grows(scrolls(down), across: false, down: true), sideActions, foot())
@@ -220,7 +223,7 @@ import UmbraCore
 
     func workspaceChanged() {
         guard !isGone else { return }
-        when("theme", "\(theme.layout) \(theme.name)") { gtk_css_provider_load_from_string(css, styles(theme, workspace.settings)) }
+        when("theme", "\(theme.layout) \(theme.name) \(workspace.settings.fontName) \(workspace.settings.fontSize)") { gtk_css_provider_load_from_string(css, styles(theme, workspace.settings)) }
         // Before the tabs, which take the room that's left.
         let updater = workspace.updater
         when("update", "\(updater.state)") {
@@ -234,7 +237,7 @@ import UmbraCore
         drawMiddle()
         placeSides()
         drawTabs()
-        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets)") { drawSidebar() }
+        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets) \(workspace.sets)") { drawSidebar() }
         for one in splitButtons { gtk_widget_set_visible(one, workspace.session == nil ? 0 : 1) }
         for one in shareButtons { gtk_widget_set_visible(one, workspace.session?.canShare == true ? 1 : 0) }
         palette?.refresh()
@@ -242,8 +245,13 @@ import UmbraCore
         for pane in panes.values { pane.style(theme, workspace.settings) }
         for (id, pane) in panes where workspace.sessions[id] == nil { pane.drop(); panes[id] = nil }
         files.values.forEach { $0.draw() }
+        editors.values.forEach { $0.draw() }
         settingsWindow?.draw()
-        let focus = workspace.session?.id ?? ""
+        updatePage?.draw()
+        webPage?.draw()
+        runsPage?.draw()
+        let focus = workspace.session?.id ?? workspace.document.map { "\($0.path) \($0.place.name)" } ?? ""
+        if finder != nil, findsInFile != (editor != nil) { hideFind() }
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
     }
 
@@ -301,15 +309,20 @@ import UmbraCore
 
     func focusTerminal() {
         Main.after(0.02) { [weak self] in
-            guard let self, !isGone, palette == nil, let session = workspace.session, let pane = panes[session.id] else { return }
+            guard let self, !isGone, palette == nil else { return }
+            if let editor { gtk_widget_grab_focus(editor.view); return }
+            guard let session = workspace.session, let pane = panes[session.id] else { return }
             gtk_widget_grab_focus(pane.terminal)
         }
     }
 
+    /// The text file in front.
+    private var editor: EditorView? { workspace.tab.flatMap { editors[$0.id] } }
+
     /// What a tab is called and pictured by, in every layout.
     func look(_ index: Int) -> (title: String, icon: String?, isShared: Bool, isSelected: Bool) {
         let tab = workspace.tabs[index], isShared = (tab.split?.sessions ?? []).contains { workspace.sessions[$0]?.isShared == true }
-        return (workspace.title(tab), isShared ? nil : tab.files != nil ? "folder-symbolic" : workspace.sessions[tab.focused]?.isRemote == true ? "network-server-symbolic" : "utilities-terminal-symbolic", isShared, index == workspace.selected)
+        return (workspace.title(tab), isShared ? nil : tab.document != nil ? "text-x-generic-symbolic" : tab.files != nil ? "folder-symbolic" : workspace.sessions[tab.focused]?.isRemote == true ? "network-server-symbolic" : "utilities-terminal-symbolic", isShared, index == workspace.selected)
     }
 
     /// An AI's mark where there's no icon.
@@ -399,13 +412,18 @@ import UmbraCore
             gtk_stack_remove(the(middle), page.page)
             pages[id] = nil
             files[id] = nil
+            editors[id] = nil
         }
         guard let tab = workspace.tab else { return }
-        let shape = tab.split.map { "\($0)" } ?? "files"
+        let shape = tab.split.map { "\($0)" } ?? "whole"
         if pages[tab.id]?.shape != shape {
             if let old = pages[tab.id] { takeApart(old.page); gtk_stack_remove(the(middle), old.page) }
             let page = row(0)
-            if let browser = tab.files {
+            if let document = tab.document {
+                let view = EditorView(document)
+                editors[tab.id] = view
+                add(grows(view.root, down: true), to: page)
+            } else if let browser = tab.files {
                 let view = FilesView(browser, self)
                 files[tab.id] = view
                 add(grows(view.root, down: true), to: page)
@@ -451,11 +469,12 @@ import UmbraCore
     // MARK: Sidebar
 
     private func drawSidebar() {
-        for box in [sidebar, eclipsePlaces, railPlaces, tiles] { while let child = gtk_widget_get_first_child(box) { gtk_widget_unparent(child) } }
+        for box in [sidebar, eclipsePlaces, eclipseSets, railPlaces, tiles] { while let child = gtk_widget_get_first_child(box) { gtk_widget_unparent(child) } }
         switch theme.layout {
         case .umbra: drawPlaces(sidebar)
         case .eclipse:
-            drawPlaces(eclipsePlaces, devices: false)
+            drawPlaces(eclipsePlaces, devices: false, sets: false)
+            drawPlaces(eclipseSets, devices: false, hosts: false, snippets: false)
             for (index, device) in workspace.devices.enumerated() {
                 func tile(_ child: Widget, _ size: String) -> Widget {
                     gtk_widget_set_valign(child, GTK_ALIGN_CENTER)
@@ -489,6 +508,7 @@ import UmbraCore
         if device.isMe { items.append(.item("New Terminal") { [unowned self] in workspace.newTab(.local(folder: nil)) }) } else {
             if device.takesSSH { items.append(.item("Open Terminal") { [unowned self] in workspace.open(device) }) }
             items.append(.item(device.takesSSH ? "Browse Files" : "Send Files…") { [unowned self] in browse(device) })
+            if let machine = workspace.machine(device) { items.append(.item("Web Apps…") { [unowned self] in workspace.showWebApps(machine) }) }
         }
         return items + [.item("Copy Address") { [unowned self] in copyText(device.address, from: window) }]
     }
@@ -496,10 +516,10 @@ import UmbraCore
     /// Something a place can do, on a button of its own.
     typealias Door = (title: String, help: String, run: @MainActor () -> Void)
 
-    /// Your devices, saved hosts and snippets. Each layout shows them in its own place. `used` is called once something there has been.
-    func drawPlaces(_ sidebar: Widget, devices: Bool = true, hosts: Bool = true, snippets: Bool = true, isRoomy: Bool = false, used: @escaping @MainActor () -> Void = {}) {
-        func heading(_ title: String, _ new: (@MainActor () -> Void)? = nil) {
-            let head = row(0, grows(label(title, "heading")), new.map { run in styled(button("+ Add", "flat", "door", run: run), "bare") })
+    /// Your devices, saved hosts, snippets and workspaces. Each layout shows them in its own place. `used` is called once something there has been.
+    func drawPlaces(_ sidebar: Widget, devices: Bool = true, hosts: Bool = true, snippets: Bool = true, sets: Bool = true, isRoomy: Bool = false, used: @escaping @MainActor () -> Void = {}) {
+        func heading(_ title: String, adds: String = "+ Add", _ new: (@MainActor () -> Void)? = nil) {
+            let head = row(0, grows(label(title, "heading")), new.map { run in styled(button(adds, "flat", "door", run: run), "bare") })
             gtk_widget_set_margin_start(head, 10); gtk_widget_set_margin_end(head, 4)
             gtk_widget_set_margin_top(head, 14); gtk_widget_set_margin_bottom(head, 4)
             add(head, to: sidebar)
@@ -533,19 +553,38 @@ import UmbraCore
                 let opens: @MainActor () -> Void = { [unowned self] in go(device); used() }
                 var sides: [Door] = device.isMe || device.takesSSH ? [("Terminal", "Open a terminal on it", opens)] : []
                 if !device.isMe { sides.append(device.takesSSH ? ("Files", "Browse its files", browses) : ("Send", "Send it files", browses)) }
+                if isRoomy, let machine = workspace.machine(device) { sides.append(web(machine)) }
                 item(Self.deviceIcon(device), device.name, words, isLit: device.isOnline, sides: sides, { [unowned self] in go(device); used() }) { [unowned self] in deviceMenu(device) }
             }
         }
         if hosts { drawHosts() }
         if snippets { drawSnippets() }
+        if sets { drawSets() }
+        func web(_ machine: Machine) -> Door { ("Web", "Open its web apps in your browser", { [unowned self] in workspace.showWebApps(machine); used() }) }
+        func drawSets() {
+            heading("Workspaces", adds: "+ Save Tabs") { [unowned self] in used(); workspace.saveSet() }
+            if workspace.sets.isEmpty { note("Save the tabs you have open, to open them together again.") }
+            for set in workspace.sets {
+                let open: @MainActor () -> Void = { [unowned self] in workspace.open(set); used() }
+                item("view-paged-symbolic", set.name, set.words, sides: [("Open", "Open these tabs beside the ones you have", open)], open) { [
+                    .item("Open", open),
+                    .item("Replace with Open Tabs…") { [unowned self] in workspace.replace(set) },
+                    .item("Rename…") { [unowned self] in workspace.rename(set) }, .line,
+                    .item("Delete…") { [unowned self] in workspace.delete(set) },
+                ] }
+            }
+        }
         func drawHosts() {
         heading("Hosts") { [unowned self] in edit(host: nil) }
         if workspace.hosts.isEmpty { note("Save other computers you connect to.") }
         for host in workspace.hosts {
             let browse: @MainActor () -> Void = { [unowned self] in workspace.openFiles(.device(SSHTarget(host), name: host.name)); used() }
-            item("network-server-symbolic", host.name, SSHTarget(host).label, sides: [("Terminal", "Open a terminal on it", { [unowned self] in workspace.open(host); used() }), ("Files", "Browse its files", browse)], { [unowned self] in workspace.open(host); used() }) { [
+            var sides: [Door] = [("Terminal", "Open a terminal on it", { [unowned self] in workspace.open(host); used() }), ("Files", "Browse its files", browse)]
+            if isRoomy { sides.append(web(workspace.machine(host))) }
+            item("network-server-symbolic", host.name, SSHTarget(host).label, sides: sides, { [unowned self] in workspace.open(host); used() }) { [
                 .item("Open Terminal") { [unowned self] in workspace.open(host) },
                 .item("Browse Files", browse),
+                .item("Web Apps…") { [unowned self] in workspace.showWebApps(workspace.machine(host)) },
                 .item("Edit…") { [unowned self] in edit(host: host) }, .line,
                 .item("Delete…") { [unowned self] in confirm("Delete “\(host.name)”?", "Only the saved entry goes. Nothing changes on that computer.", yes: "Delete") { [unowned self] in workspace.delete(host) } },
             ] }
@@ -555,10 +594,18 @@ import UmbraCore
         heading("Snippets") { [unowned self] in edit(snippet: nil) }
         if workspace.snippets.isEmpty { note("Keep commands you use often.") }
         for snippet in workspace.snippets {
-            item(snippet.runs ? "media-playback-start-symbolic" : "insert-text-symbolic", snippet.name, snippet.command.replacingOccurrences(of: "\n", with: " ⏎ "), sides: [("Edit", "Change this snippet", { [unowned self] in edit(snippet: snippet) })], { [unowned self] in workspace.use(snippet); focusTerminal(); used() }) { [
+            var sides: [Door] = [("Edit", "Change this snippet", { [unowned self] in edit(snippet: snippet) })]
+            if isRoomy { sides.insert(("Run on…", "Run it on several devices at once", { [unowned self] in workspace.showRuns(snippet); used() }), at: 0) }
+            item(snippet.runs ? "media-playback-start-symbolic" : "insert-text-symbolic", snippet.name, snippet.command.replacingOccurrences(of: "\n", with: " ⏎ "), sides: sides, { [unowned self] in workspace.use(snippet); focusTerminal(); used() }) { [
+                .item("Run on Several Devices…") { [unowned self] in workspace.showRuns(snippet) },
                 .item("Edit…") { [unowned self] in edit(snippet: snippet) },
                 .item("Delete…") { [unowned self] in confirm("Delete “\(snippet.name)”?", "This can't be undone.", yes: "Delete") { [unowned self] in workspace.delete(snippet) } },
             ] }
+        }
+        // A roomy list has it on every row.
+        if !isRoomy, !workspace.snippets.isEmpty {
+            let runs: @MainActor () -> Void = { [unowned self] in workspace.showRuns(); used() }
+            item("view-dual-symbolic", "Run on Several Devices", "See each result side by side", sides: [], runs) { [.item("Open", runs)] }
         }
         }
     }
@@ -690,24 +737,27 @@ import UmbraCore
     }
 
     func showFind() {
-        guard workspace.session != nil else { return }
+        guard workspace.session != nil || workspace.document?.isOpen == true else { return }
         if finder != nil { return hideFind() }
         let entry = gtk_search_entry_new()!
-        func go(_ back: Bool) {
+        func go(_ back: Bool, typing: Bool = false) {
+            if let editor { return editor.find(text(of: entry), back: back, typing: typing) }
             guard let pane = workspace.session.flatMap({ panes[$0.id] }) else { return }
             if umbra_search(the(pane.terminal), text(of: entry)) != 0 { _ = back ? vte_terminal_search_find_previous(the(pane.terminal)) : vte_terminal_search_find_next(the(pane.terminal)) }
         }
-        on(entry, "search-changed") { go(true) }
-        on(entry, "activate") { go(true) }
+        // In a terminal the latest is what matters. In a file, what comes next.
+        let goes = editor == nil
+        on(entry, "search-changed") { go(goes, typing: true) }
+        on(entry, "activate") { go(goes) }
         on(entry, "previous-match") { go(true) }
         on(entry, "next-match") { go(false) }
         on(entry, "stop-search") { [unowned self] in hideFind() }
-        let bar = styled(row(4, entry, icon("go-up-symbolic", "Earlier (Return)") { go(true) }, icon("go-down-symbolic", "Later") { go(false) }, icon("window-close-symbolic", "Close (Escape)") { [unowned self] in hideFind() }), "floating", "finder")
+        let bar = styled(row(4, entry, icon("go-up-symbolic", goes ? "Earlier (Return)" : "Earlier") { go(true) }, icon("go-down-symbolic", goes ? "Later" : "Later (Return)") { go(false) }, icon("window-close-symbolic", "Close (Escape)") { [unowned self] in hideFind() }), "floating", "finder")
         gtk_widget_set_halign(bar, GTK_ALIGN_END)
         gtk_widget_set_valign(bar, GTK_ALIGN_START)
-        gtk_overlay_add_overlay(the(overlay), pads(bar, 18, Look.topBar + 8))
+        gtk_overlay_add_overlay(the(overlay), pads(bar, 18, Look.topBar + (goes ? 8 : 62)))
         gtk_widget_grab_focus(entry)
-        finder = bar
+        (finder, findsInFile) = (bar, !goes)
     }
 
     private func hideFind() {
@@ -735,6 +785,8 @@ import UmbraCore
             case GDK_KEY_e: workspace.openFiles()
             case GDK_KEY_f: showFind()
             case GDK_KEY_n: edit(host: nil)
+            case GDK_KEY_b: workspace.showWebApps()
+            case GDK_KEY_r: workspace.showRuns()
             case GDK_KEY_a: if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) }
             case GDK_KEY_o where inTerminal: workspace.copyLastOutput()
             case GDK_KEY_Up where inTerminal: workspace.jump(-1)
@@ -752,6 +804,8 @@ import UmbraCore
             case GDK_KEY_Page_Down: workspace.selectNext(1)
             case GDK_KEY_Page_Up: workspace.selectNext(-1)
             case GDK_KEY_comma: showSettings()
+            case GDK_KEY_s where editor != nil: workspace.document?.save()
+            case GDK_KEY_f where editor != nil: showFind()
             case GDK_KEY_plus, GDK_KEY_equal, GDK_KEY_KP_Add: size(1)
             case GDK_KEY_minus, GDK_KEY_KP_Subtract: size(-1)
             case GDK_KEY_0: workspace.settings.fontSize = Preferences().fontSize
@@ -776,6 +830,26 @@ import UmbraCore
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(window, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
     func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { ask(window, title, words, buttons, then) }
     func open(_ page: String) { umbra_open(the(window), page) }
+    func open(folder: String) { umbra_open_folder(the(window), folder) }
+    func showUpdate() { if updatePage == nil { updatePage = UpdatePage(self) { [weak self] in self?.updatePage = nil } }; updatePage?.present() }
+    func showNews() { if newsPage == nil { newsPage = NewsPage(self) { [weak self] in self?.newsPage = nil } }; newsPage?.present() }
+    func showFeedback(crashed: Bool) {
+        // About a crash, one that says so.
+        if feedbackPage != nil, feedbackPage?.hasCrashed != crashed { feedbackPage?.close() }
+        if feedbackPage == nil { feedbackPage = FeedbackPage(self, crashed: crashed) { [weak self] in self?.feedbackPage = nil } }
+        feedbackPage?.present()
+    }
+
+    func showWebApps() { if webPage == nil { webPage = WebAppsPage(self) { [weak self] in self?.webPage = nil } }; webPage?.present() }
+    func showRuns() { if runsPage == nil { runsPage = RunsPage(self) { [weak self] in self?.runsPage = nil } }; runsPage?.present() }
+
+    func pickFile(saving name: String?, in folder: String, then: @escaping @MainActor (String) -> Void) {
+        final class Answer { let run: @MainActor (String) -> Void; init(_ run: @escaping @MainActor (String) -> Void) { self.run = run } }
+        umbra_pick(the(window), name == nil ? "Restore from Backup" : "Back Up Settings", name, folder, { data, path, _ in
+            let path = path.map { String(cString: $0) } ?? "", answer = Unmanaged<Answer>.fromOpaque(data!).takeRetainedValue()
+            MainActor.assumeIsolated { if !path.isEmpty { answer.run(path) } }
+        }, Unmanaged.passRetained(Answer(then)).toOpaque())
+    }
     func closeWindow() { agreed = true; gtk_window_close(the(window)) }
 
     func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) {
@@ -824,14 +898,14 @@ import UmbraCore
         guard !isGone else { return }
         isGone = true
         workspace.window = nil
+        for page in [updatePage, newsPage, feedbackPage, webPage, runsPage] as [Page?] { page?.close() }
         for pane in panes.values { pane.drop() }
         panes = [:]
     }
 
     fileprivate func mayClose() -> Bool {
-        let busy = workspace.busyCount
-        guard !agreed, busy > 0 else { letGo(); return true }
-        confirm("Close Umbra?", busy == 1 ? "A terminal is still busy or connected. It will be closed." : "\(busy) terminals are still busy or connected. They will be closed.", yes: "Close") { [unowned self] in closeWindow() }
+        guard !agreed, let leaving = workspace.leaving else { letGo(); return true }
+        confirm("Close Umbra?", leaving, yes: "Close") { [unowned self] in closeWindow() }
         return false
     }
 }

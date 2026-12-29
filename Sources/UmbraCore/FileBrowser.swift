@@ -9,6 +9,11 @@ public enum FilePlace: Equatable, Sendable {
     public var name: String { switch self { case .here: "This Computer"; case .device(_, let name): name; case .phone(let device): device.name } }
 }
 
+extension FilePlace {
+    /// Its files, over a connection of its own. Off the window's thread.
+    func files() throws -> FileSystem { if case .device(let target, _) = self { try RemoteFiles(target) } else { LocalFiles() } }
+}
+
 /// Two places side by side, to copy between.
 @MainActor public final class FileBrowser {
     @MainActor public final class Pane {
@@ -21,9 +26,10 @@ public enum FilePlace: Equatable, Sendable {
         public var showsHidden = false { didSet { selection = []; changed() } }
         fileprivate var files: FileSystem?
         fileprivate let changed: () -> Void
+        fileprivate let edit: (FilePlace, String) -> Void
         private var visit = 0
 
-        init(changed: @escaping () -> Void) { self.changed = changed }
+        init(changed: @escaping () -> Void, edit: @escaping (FilePlace, String) -> Void) { self.changed = changed; self.edit = edit }
 
         /// Folders first, then by name.
         public var visible: [Entry] {
@@ -40,7 +46,21 @@ public enum FilePlace: Equatable, Sendable {
         }
 
         public func open(_ folder: String) { load(folder) }
-        public func open(_ entry: Entry) { if entry.kind == .folder || entry.kind == .link { load(Path.join(path, entry.name)) } }
+        /// A folder opens here, and a file in a tab of its own.
+        public func open(_ entry: Entry) {
+            guard let place else { return }
+            let path = Path.join(path, entry.name)
+            switch entry.kind {
+            case .folder: load(path)
+            case .file: edit(place, path)
+            case .link:
+                guard let files else { return }
+                Main.background { try files.entry(path)?.kind } then: { [weak self] found in
+                    if case .success(.file) = found { self?.edit(place, path) } else { self?.load(path) }
+                }
+            case .other: problem = "\(entry.name) isn't a file that can be opened."; changed()
+            }
+        }
         public func up() { if path != "/" && !path.isEmpty { load(Path.parent(path)) } }
         public func reload() { load(path) }
 
@@ -55,10 +75,7 @@ public enum FilePlace: Equatable, Sendable {
             Main.background { () throws -> (FileSystem, String, [Entry]) in
                 let files: FileSystem
                 if let old, (old as? RemoteFiles)?.isOpen != false { files = old } else {
-                    switch place {
-                    case .here, .phone: files = LocalFiles()
-                    case .device(let target, _): files = try RemoteFiles(target)
-                    }
+                    files = try place.files()
                 }
                 let path = folder.isEmpty ? try files.home() : folder
                 return (files, path, try files.list(path))
@@ -113,10 +130,10 @@ public enum FilePlace: Equatable, Sendable {
     private var transfer: Transfer?
     private let changed: () -> Void
 
-    init(changed: @escaping () -> Void) {
+    init(changed: @escaping () -> Void, edit: @escaping (FilePlace, String) -> Void = { _, _ in }) {
         self.changed = changed
-        left = Pane(changed: changed)
-        right = Pane(changed: changed)
+        left = Pane(changed: changed, edit: edit)
+        right = Pane(changed: changed, edit: edit)
     }
 
     public var isCopying: Bool { progress != nil }

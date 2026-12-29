@@ -7,6 +7,10 @@ public struct Entry: Hashable, Identifiable, Sendable {
     public var size: UInt64
     public var modified: Date?
     var permissions: UInt32?
+    /// Its user and group.
+    var owner: UInt64?
+    /// How many names it has, where that's known.
+    var links = 1
     public var id: String { name }
     public var isHidden: Bool { name.hasPrefix(".") }
 
@@ -34,6 +38,11 @@ protocol FileSystem: AnyObject, Sendable {
     func makeFolder(_ path: String) throws
     func rename(_ from: String, _ to: String, replacing: Bool) throws
     func remove(_ file: String) throws
+    /// Where it really is, past any links.
+    func real(_ path: String) throws -> String
+    func setPermissions(_ path: String, _ permissions: UInt32) throws
+    /// Writes over a file that's there, from its start.
+    func overwriter(_ path: String) throws -> FileWriter
     func reader(_ path: String) throws -> FileReader
     func writer(_ path: String, permissions: UInt32?) throws -> FileWriter
 }
@@ -61,7 +70,10 @@ final class LocalFiles: FileSystem {
         #else
         let time = info.st_mtim
         #endif
-        return Entry(name: name, permissions: UInt32(info.st_mode), size: UInt64(max(0, info.st_size)), modified: Date(timeIntervalSince1970: Double(time.tv_sec)))
+        var entry = Entry(name: name, permissions: UInt32(info.st_mode), size: UInt64(max(0, info.st_size)), modified: Date(timeIntervalSince1970: Double(time.tv_sec)))
+        entry?.owner = UInt64(info.st_uid) << 32 | UInt64(info.st_gid)
+        entry?.links = Int(info.st_nlink)
+        return entry
     }
 
     func list(_ folder: String) throws -> [Entry] {
@@ -86,6 +98,18 @@ final class LocalFiles: FileSystem {
     }
 
     func remove(_ file: String) throws { if unlink(file) != 0 { throw failure(file) } }
+
+    func real(_ path: String) throws -> String {
+        guard let found = realpath(path, nil) else { throw failure(path) }
+        defer { free(found) }
+        return String(cString: found)
+    }
+    func setPermissions(_ path: String, _ permissions: UInt32) throws { if chmod(path, mode_t(permissions)) != 0 { throw failure(path) } }
+    func overwriter(_ path: String) throws -> FileWriter {
+        let fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC)
+        guard fd >= 0 else { throw failure(path) }
+        return Handle(fd, path)
+    }
 
     private final class Handle: FileReader, FileWriter {
         let fd: Int32, path: String
@@ -145,10 +169,18 @@ final class RemoteFiles: FileSystem {
         }
     }
 
-    func home() throws -> String {
-        var reader = try sftp.call(.realPath, SFTP.text(".")).1
-        _ = try reader.number()
-        return try reader.text()
+    func home() throws -> String { try real(".") }
+    func real(_ path: String) throws -> String {
+        try doing(path) {
+            var reader = try sftp.call(.realPath, SFTP.text(path)).1
+            _ = try reader.number()
+            return try reader.text()
+        }
+    }
+    func setPermissions(_ path: String, _ permissions: UInt32) throws { _ = try doing(path) { try sftp.call(.set, SFTP.text(path) + SFTP.number(4) + SFTP.number(permissions)) } }
+    func overwriter(_ path: String) throws -> FileWriter {
+        // Write, and empty it first. No attributes sent.
+        try doing(path) { Writing(sftp, try sftp.handle(.open, SFTP.text(path) + SFTP.number(0x2 | 0x10) + SFTP.number(0))) }
     }
 
     func list(_ folder: String) throws -> [Entry] {
@@ -170,7 +202,9 @@ final class RemoteFiles: FileSystem {
     }
 
     private static func entry(_ name: String, _ found: SFTP.Attributes) -> Entry? {
-        Entry(name: name, permissions: found.permissions ?? 0o100644, size: found.size ?? 0, modified: found.modified.map { Date(timeIntervalSince1970: Double($0)) })
+        var entry = Entry(name: name, permissions: found.permissions ?? 0o100644, size: found.size ?? 0, modified: found.modified.map { Date(timeIntervalSince1970: Double($0)) })
+        entry?.owner = found.owner
+        return entry
     }
 
     func entry(_ path: String) throws -> Entry? {

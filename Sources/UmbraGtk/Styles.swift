@@ -16,10 +16,13 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .detail { font-size: 11.5px; }
     .heading { font-size: 11.5px; font-weight: 500; color: \(t.muted.css); }
     .title { font-size: 13.5px; font-weight: 600; }
+    .heading-big { font-size: 19px; font-weight: 600; }
     .accent { color: \(t.accent.css); }
     .ai { color: \(t.ai.css); }
     .warning { color: \(t.warning.css); }
     .bad { color: \(t.ansi[1].css); }
+    .good { color: \(t.ansi[2].css); }
+    textview.editor { font-family: \(settings.fontName.isEmpty ? "monospace" : "\"\(settings.fontName.filter { $0 != "\"" && $0 != "\\" })\""); font-size: \(Int(settings.fontSize))pt; }
     .code { font-family: monospace; font-size: 12px; }
     .struck { text-decoration: line-through; }
     .side .muted, .side .heading, .top .muted { color: \(t.faint.css); }
@@ -62,7 +65,7 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     button.door.bare { background: transparent; font-weight: 400; color: \(t.faint.css); padding: 0 6px; } button.door.bare:hover { background: \(hover); }
     button.worded { padding: 0 8px; min-height: 26px; color: \(t.text.mixed(t.faint, 0.4).css); } button.worded:hover { color: \(t.text.css); }
     button.worded.foot { min-height: 28px; padding: 0 11px; color: \(t.text.css); } button.worded.foot image { color: \(t.faint.css); }
-    button.worded.update, button.worded.update:hover { background: \(t.accent.css); color: \(t.onAccent.css); font-weight: 600; } button.worded.update image { color: \(t.onAccent.css); }
+    button.worded.update, .side button.flat.worded.update:hover, .top button.flat.worded.update:hover { background: \(t.accent.css); color: \(t.onAccent.css); font-weight: 600; } button.worded.update image { color: \(t.onAccent.css); }
     button.worded.options { padding: 0; min-width: 18px; min-height: 18px; color: inherit; }
     menubutton.flat.picker > button { background: \(t.raised.css); }
     button.choice { padding: 0 10px; min-height: 42px; }
@@ -147,6 +150,8 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .island .muted, .island .heading { color: \(i.muted.css); } .island .accent { color: \(i.accent.css); } .island .ai { color: \(i.ai.css); }
     .island button.flat { color: \(i.text.css); }
     .island button.flat:hover { background: rgba(255,255,255,0.09); }
+    .island button.door { color: \(i.text.css); background: rgba(255,255,255,0.14); } .island button.door:hover { background: rgba(255,255,255,0.24); }
+    .island button.door.bare { background: transparent; } .island button.door.bare:hover { background: rgba(255,255,255,0.09); }
     .island button.image-button { color: \(i.muted.css); }
     .island .chip { border-radius: 13px; padding-right: 0; } .island .chip.named { background: rgba(255,255,255,0.05); padding-right: 5px; } .island .chip:hover { background: rgba(255,255,255,0.09); }
     .island .chip-open { min-height: 24px; padding: 0 8px; border-radius: 13px; } .island .chip.named .chip-open { padding: 0 5px 0 10px; } .island .chip .chip-open:hover { background: transparent; }

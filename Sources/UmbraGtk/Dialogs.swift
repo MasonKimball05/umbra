@@ -198,6 +198,16 @@ import UmbraCore
         newsButton = button("Check Now", "plain", "compact") { if workspace.updater.button == nil { workspace.updater.check(asked: true) } else { workspace.updater.show() } }
         gtk_widget_set_valign(newsButton, GTK_ALIGN_START)
         add(row(10, grows(news), newsButton), to: all)
+        func line(_ words: String, _ buttons: (String, @MainActor () -> Void)...) {
+            let one = row(8, grows(label(words, "muted", wraps: true)))
+            for (title, run) in buttons { let button = button(title, "plain", "compact", run: run); gtk_widget_set_valign(button, GTK_ALIGN_CENTER); add(button, to: one) }
+            add(one, to: all)
+        }
+        add(label("Backup and help", "title"), to: all)
+        line("Your settings, hosts, snippets and workspaces in one file", ("Back Up…", { workspace.backUp() }), ("Restore…", { workspace.restoreBackup() }))
+        add(label("Umbra also keeps a copy before each new version. Restore opens those.", "muted", "detail", wraps: true), to: all)
+        line("Something wrong, or an idea?", ("Show Logs", { workspace.showLogs() }), ("Send Feedback…", { [unowned owner] in owner.showFeedback(crashed: false) }))
+        line("What each version brought", ("What's New…", { [unowned owner] in owner.showNews() }))
         add(label("AI", "title"), to: all)
         if let problem = workspace.aiProblem { add(label(problem, "bad", wraps: true), to: all) }
         add(label("To let Claude Code use Umbra, run this once in a terminal:", wraps: true), to: all)
@@ -228,7 +238,7 @@ import UmbraCore
         let now = owner.workspace.settings, updater = owner.workspace.updater
         gtk_label_set_text(the(news), updater.words)
         gtk_button_set_label(the(newsButton), updater.button.map { $0 == "Update" ? "Update…" : $0 } ?? "Check Now")
-        gtk_widget_set_sensitive(newsButton, updater.button == "Updating…" || updater.state == .checking ? 0 : 1)
+        gtk_widget_set_sensitive(newsButton, updater.state == .checking ? 0 : 1)
         func mark(_ tile: Widget, _ isChosen: Bool) { if isChosen { gtk_widget_add_css_class(tile, "chosen") } else { gtk_widget_remove_css_class(tile, "chosen") } }
         for (theme, tile) in themeButtons { mark(tile, theme.name == (theme.isDark ? now.darkTheme : now.lightTheme)) }
         for (layout, tile) in layoutButtons { mark(tile, layout == now.layout) }

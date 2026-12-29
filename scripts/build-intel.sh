@@ -17,7 +17,7 @@ export PATH="$HOME/.local/bin:$PATH"
 cd "$1"
 heavy=(); command -v heavy > /dev/null && heavy=(heavy)
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "This computer isn't Intel/AMD."; exit 1; }
-if [[ $2 == --test ]]; then "${heavy[@]}" swift test < /dev/null; fi
+if [[ ${2:-} == --test ]]; then "${heavy[@]}" swift test < /dev/null; fi
 "${heavy[@]}" scripts/build-linux.sh < /dev/null
 THERE
 mkdir -p dist

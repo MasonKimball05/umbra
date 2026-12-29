@@ -16,22 +16,65 @@
 #include <pty.h>
 #endif
 
+// For a new program: ordinary signals, and nothing Umbra has open. Holding that would keep others from ending.
+static void clean(int first) {
+    for (int s = 1; s < 32; s++) signal(s, SIG_DFL);
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+#ifdef __APPLE__
+    int most = getdtablesize();
+    for (int fd = first; fd < (most < 10240 ? most : 10240); fd++) close(fd);
+#else
+    close_range(first, ~0U, 0);
+#endif
+}
+
+pid_t cpty_start(char *const argv[], char *const envp[], const char *cwd, int in, int out, int err) {
+    int news[2];
+    if (pipe(news) != 0) return -1;
+    fcntl(news[0], F_SETFD, FD_CLOEXEC);
+    fcntl(news[1], F_SETFD, FD_CLOEXEC);
+    pid_t pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        // Above the ones a program expects, so none is lost while they're put in place.
+        int from[3] = { in >= 0 ? fcntl(in, F_DUPFD, 10) : open("/dev/null", O_RDONLY), out >= 0 ? fcntl(out, F_DUPFD, 10) : -1, err >= 0 ? fcntl(err, F_DUPFD, 10) : -1 };
+        int tell = fcntl(news[1], F_DUPFD, 10);
+        for (int i = 0; i < 3; i++) if (from[i] >= 0) dup2(from[i], i);
+        if (tell != 3) dup2(tell, 3);
+        fcntl(3, F_SETFD, FD_CLOEXEC);
+        clean(4);
+        if (cwd && chdir(cwd) != 0) { /* stay where we are */ }
+        execve(argv[0], argv, envp);
+        int why = errno;
+        (void)!write(3, &why, sizeof why);
+        _exit(127);
+    }
+    int failed = errno, why = 0;
+    close(news[1]);
+    if (pid > 0) {
+        setpgid(pid, pid);
+        ssize_t n;
+        do n = read(news[0], &why, sizeof why); while (n < 0 && errno == EINTR);
+        if (n == sizeof why) { cpty_reap(pid, 1); pid = -1; failed = why; }
+    }
+    close(news[0]);
+    errno = failed;
+    return pid;
+}
+
+void cpty_await(pid_t pid) {
+    siginfo_t info;
+    while (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) != 0 && errno == EINTR) {}
+}
+
 // Swift can't call fork, and only async-signal-safe calls are allowed between fork and exec.
 pid_t cpty_spawn(int *master, char *const argv[], char *const envp[], const char *cwd, int cols, int rows) {
     struct winsize size = {.ws_row = (unsigned short)rows, .ws_col = (unsigned short)cols};
     pid_t pid = forkpty(master, NULL, NULL, &size);
     if (pid == 0) {
-        for (int s = 1; s < 32; s++) signal(s, SIG_DFL);
-        sigset_t none;
-        sigemptyset(&none);
-        sigprocmask(SIG_SETMASK, &none, NULL);
-        // What Umbra has open is no business of the program's, and holding it would keep others from ending.
-#ifdef __APPLE__
-        int most = getdtablesize();
-        for (int fd = 3; fd < (most < 10240 ? most : 10240); fd++) close(fd);
-#else
-        close_range(3, ~0U, 0);
-#endif
+        clean(3);
         if (cwd && chdir(cwd) != 0) { /* stay where we are */ }
         execve(argv[0], argv, envp);
         _exit(127);

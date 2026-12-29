@@ -115,7 +115,7 @@ struct PaneView: View {
                 .scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 24)
                 .contextMenu(forSelectionType: String.self) { names in
                     if names.count == 1, let entry = pane.entries.first(where: { names.contains($0.name) }) {
-                        if entry.kind != .file { Button("Open") { pane.open(entry) } }
+                        if entry.kind != .other { Button("Open") { pane.open(entry) } }
                         Button("Rename…") { Ask.text("Rename", "", entry.name) { pane.rename(entry, to: $0) } }
                     }
                     Button("New Folder…") { Ask.text("New folder", "", "") { pane.makeFolder($0) } }
@@ -160,7 +160,7 @@ struct PaneView: View {
     @ViewBuilder private var footer: some View {
         let chosen = pane.visible.filter { pane.selection.contains($0.name) }
             HStack {
-                Text(chosen.isEmpty ? "Select files to copy" : chosen.count == 1 ? "1 selected" : "\(chosen.count) selected").font(.system(size: 12)).foregroundStyle(model.theme.muted.color)
+                Text(chosen.isEmpty ? "Select files to copy, or double-click one to open it" : chosen.count == 1 ? "1 selected" : "\(chosen.count) selected").font(.system(size: 12)).foregroundStyle(model.theme.muted.color)
                 Spacer()
                 Button(other.place.map { "Copy to \($0.name)" } ?? "Choose where to copy") { copy() }.main(model.theme).disabled(chosen.isEmpty || !files.canCopy(from: pane))
             }.padding(.leading, 14).padding(.trailing, 10).frame(height: 44)

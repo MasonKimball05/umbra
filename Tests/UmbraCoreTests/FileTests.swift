@@ -90,7 +90,7 @@ private let server = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server"
     }
 
     @Test func aFailedConnectionSaysWhy() {
-        #expect(throws: Problem("mini didn't accept your SSH key. Browsing files needs a key; passwords only work in a terminal.")) {
+        #expect(throws: Problem("mini didn't accept your SSH key. Umbra needs a key for this; passwords only work in a terminal.")) {
             try RemoteFiles(["/bin/sh", "-c", "echo 'me@mini: Permission denied (publickey).' >&2; exit 255"], place: "mini") { SSH.explain($0, SSHTarget(address: "mini")) }
         }
         #expect(throws: Problem.self) { try RemoteFiles(["/bin/sh", "-c", "echo Welcome to my computer"], place: "mini") { SSH.explain($0, SSHTarget(address: "mini")) } }

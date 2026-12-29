@@ -2,6 +2,17 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+## 0.5.0
+
+- Save the tabs you have open as a workspace, with their devices, folders and splits. Open them all again with one click.
+- Open web apps that run on your other devices in your own browser, through SSH. Umbra lists what's running there.
+- Open a text file from Files, on this computer or another, change it and save it back.
+- Run one snippet on several devices at once and see each result side by side.
+- Updates have their own window, with Pause and Cancel, and What's New opens after one. On the Mac they can go in when you quit.
+- If Umbra crashes, it says so next time and offers a report. Send Feedback fills in a GitHub issue that only you can post.
+- Back up your settings, hosts, snippets and workspaces to a file. Umbra also keeps a copy before each new version.
+- Fixed on Ubuntu: a long SSH connection, such as another device's open files, could leave Umbra waiting on other things.
+
 ## 0.4.0
 
 - Terminals on other devices can keep running when the connection drops, your computer sleeps or you quit Umbra.

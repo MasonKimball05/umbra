@@ -77,7 +77,7 @@ import UmbraCore
         guard layout == .hop, text(of: entry).isEmpty else { return }
         let workspace = owner.workspace, done: @MainActor () -> Void = { [unowned owner] in owner.hidePalette() }
         let now = switch page {
-        case .home: "home" + workspace.tabs.indices.map { "\(owner.look($0)) \(workspace.status(workspace.tabs[$0]))" }.joined()
+        case .home: "home" + workspace.tabs.indices.map { "\(owner.look($0)) \(workspace.status(workspace.tabs[$0]))" }.joined() + "\(workspace.sets)"
         case .places: "places \(workspace.devices) \(workspace.hosts)"
         case .snippets: "snippets \(workspace.snippets)"
         }
@@ -100,9 +100,12 @@ import UmbraCore
                 onMenu(card) { [unowned owner] in owner.tabMenu(index) }
                 add(card, to: list)
             }
+            let inside = column(0)
+            owner.drawPlaces(inside, devices: false, hosts: false, snippets: false, isRoomy: true, used: done)
+            add(inside, to: list)
         case .places, .snippets:
             let inside = column(0)
-            owner.drawPlaces(inside, devices: page == .places, hosts: page == .places, snippets: page == .snippets, isRoomy: true, used: done)
+            owner.drawPlaces(inside, devices: page == .places, hosts: page == .places, snippets: page == .snippets, sets: false, isRoomy: true, used: done)
             add(inside, to: list)
         }
     }
@@ -157,7 +160,7 @@ extension Workspace.Action {
     var icon: String {
         let name = switch kind {
         case .command: Self.own[title] ?? "system-run"
-        case .tab: "utilities-terminal"; case .host: "network-server"; case .files: "folder"; case .snippet: "insert-text"; case .look: "applications-graphics"; case .ai: "starred"
+        case .tab: "utilities-terminal"; case .host: "network-server"; case .files: "folder"; case .snippet: "insert-text"; case .look: "applications-graphics"; case .ai: "starred"; case .web: "web-browser"; case .tabs: "view-paged"
         }
         return name + "-symbolic"
     }

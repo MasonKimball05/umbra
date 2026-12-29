@@ -6,15 +6,17 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 
 - **Terminals** on this computer and over SSH, in tabs and splits. Your tabs come back, with new shells, when you reopen Umbra.
 - **Your devices** from Tailscale, plus hosts you save. Open a terminal or the files on any of them. Umbra uses the system's own `ssh`, so your keys and `~/.ssh/config` work as they are. It never reads your keys.
-- **Files** side by side on two devices: pick some, then copy them across. Open Files and choose whose files you want on each side. An iPhone can be sent files but not browsed.
-- **Snippets** for commands you use often, and a **command palette** that finds everything by name.
+- **Files** side by side on two devices: pick some, then copy them across. Open Files and choose whose files you want on each side. An iPhone can be sent files but not browsed. Double-click a text file to change it, on this computer or another.
+- **Snippets** for commands you use often, on one device or several at once, and a **command palette** that finds everything by name.
+- **Web apps** that run on your other devices, opened in your own browser through SSH.
+- **Workspaces.** Save the tabs you have open under a name, then open them together again.
 - **Terminals that keep running** on your other devices when the connection drops or you quit Umbra, if you turn that on.
 - **Alerts** when a long command finishes or fails, or a program such as Claude Code needs you, while you're looking elsewhere. The tab is marked too.
 - **Command marks.** A tick or a cross beside each command shows whether it worked. Jump from one to the next, or copy just the last one's output.
 - **Themes.** 23 of them, dark and light, from the Theme button.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.4.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+Umbra is new: this is version 0.5.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -44,9 +46,24 @@ The arrow on a tab opens its menu: rename, split, share with AI, move or close. 
 | Previous / next command | ⌘↑ / ⌘↓ | Ctrl+Shift+↑ / Ctrl+Shift+↓ |
 | Copy last output | ⇧⌘C | Ctrl+Shift+O |
 | Files | ⇧⌘E | Ctrl+Shift+E |
+| Save the open file | ⌘S | Ctrl+S |
+| Web apps | ⇧⌘B | Ctrl+Shift+B |
+| Run on several devices | ⇧⌘R | Ctrl+Shift+R |
 | Share with AIs | ⇧⌘A | Ctrl+Shift+A |
 | Sidebar / notes | ⌃⌘S / ⌥⌘0 | F9 / F10 |
 | Settings | ⌘, | Ctrl+, |
+
+## Working across your devices
+
+These use the system's `ssh`, and need a key: passwords only work in a terminal. An AI can't use any of them.
+
+**Workspaces.** Press **Save Tabs** beside Workspaces and give it a name. It keeps where each terminal is and how it's split, not what's in it. Opening one adds its tabs to the ones you have. Files aren't part of it.
+
+**Web apps.** Open **Web Apps** and choose a device. Umbra lists the programs there that wait for connections; press **Open**, or type a port. Only this computer can reach the page, at an address such as `localhost:8090`, and it closes when you press Close or quit Umbra. An app that insists on its own address or a certificate may complain about `localhost`. Windows devices aren't listed.
+
+**Editing files.** Umbra opens text files up to 2 MB. Saving keeps the file's owner, permissions and line endings. If something else changed the file meanwhile, Umbra asks before replacing it. Where it can, it writes a new copy first and then swaps it in, so a lost connection doesn't leave half a file. It can't save files that need `sudo`.
+
+**One snippet, several devices.** Choose **Run on Several Devices**, tick the devices and press Run. It runs without a terminal, so it can't answer a question such as `sudo` asking for a password. **Stop** ends it on this computer. On another device it closes the connection, and the command may go on there.
 
 ## Alerts and command marks
 
@@ -79,12 +96,20 @@ How it's kept safe:
 
 ## Updates
 
-Umbra asks GitHub once a day whether there's a newer release, and says nothing about you when it does. If there is one, an **Update** button appears; nothing is downloaded until you press it. You can turn the daily check off in Settings, or check at any time from there, the command palette, or the Umbra menu on the Mac.
+Umbra asks GitHub once a day whether there's a newer release, and says nothing about you when it does. If there is one, an **Update** button appears. It opens a window with what's new, and nothing is downloaded until you press **Update** there. You can turn the daily check off in Settings, or check at any time from there, the command palette, or the Umbra menu on the Mac.
 
-- **Mac:** the new app is installed only if it's signed by the same Developer ID as the one you have. A copy you built yourself isn't, so it shows you the release page instead.
-- **Ubuntu:** the package is checked against the SHA-256 that GitHub gives, then `sudo apt install` runs in a tab of its own, where you type your password.
+A download that drops carries on by itself, and is checked against the SHA-256 that GitHub gives.
 
-Then Umbra offers to restart. Your tabs come back with new shells.
+- **Mac:** the new app is installed only if it's signed by the same Developer ID as the one you have. It goes in when you quit Umbra, or right away with **Restart Now**. If the new version doesn't start after that restart, the old one is put back. A copy you built yourself can't update itself, so it shows you the release page instead. In Settings you can have updates downloaded by themselves and installed when you quit.
+- **Ubuntu:** `sudo apt install` runs in a tab of its own, where you type your password. Because of that, updates can't go in by themselves.
+
+Your tabs come back with new shells.
+
+## When something goes wrong
+
+Umbra keeps its errors and crashes in a `logs` folder beside your settings, never anything from your terminals. After a crash it offers to write a report. **Send Feedback** opens a filled-in GitHub issue in your browser. You see all of it first, without your name, computers, addresses or known kinds of secrets, and only you can post it.
+
+**Back Up Settings** saves your settings, hosts, snippets and workspaces to a file. Umbra also keeps a copy in its `backups` folder before each new version and before you restore one.
 
 ## Building
 
@@ -122,6 +147,6 @@ Umbra compares the numbers in order, so 27.1.0.0 is newer than every 0.x and any
 - `Sources/UmbraMCP`: `umbra-mcp`.
 - `scripts/icons.swift`: draws the icons.
 
-Settings, hosts, snippets and tabs are kept in `~/Library/Application Support/Umbra` on the Mac and `~/.config/umbra` on Ubuntu.
+Settings, hosts, snippets, workspaces and tabs are kept in `~/Library/Application Support/Umbra` on the Mac and `~/.config/umbra` on Ubuntu.
 
 Umbra's terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) on the Mac and [VTE](https://gitlab.gnome.org/GNOME/vte) on Ubuntu, where SwiftTerm also keeps the text an AI reads.

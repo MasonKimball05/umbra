@@ -118,7 +118,7 @@ private func size(_ bytes: UInt64) -> String {
         /// What's chosen, and the one thing to do with it.
         func drawFooter(to name: String?, canCopy: Bool) {
             let count = pane.visible.filter { pane.selection.contains($0.name) }.count
-            gtk_label_set_text(the(footerWords), count > 0 ? "\(count) selected" : "Select files to copy")
+            gtk_label_set_text(the(footerWords), count > 0 ? "\(count) selected" : "Select files to copy, or double-click one to open it")
             gtk_label_set_text(the(copyWords), name.map { "Copy to \($0)" } ?? "Choose where to copy")
             gtk_widget_set_sensitive(copyButton, count > 0 && canCopy ? 1 : 0)
         }
@@ -202,7 +202,7 @@ private func size(_ bytes: UInt64) -> String {
                 gtk_list_box_row_set_child(the(item), content)
                 onMenu(item) { [unowned self] in
                     var items: [MenuItem] = []
-                    if entry.kind != .file { items.append(.item("Open") { [pane] in pane.open(entry) }) }
+                    if entry.kind != .other { items.append(.item("Open") { [pane] in pane.open(entry) }) }
                     items.append(.item("Rename…") { [unowned self] in owner.askText("Rename", "", entry.name) { [pane] in pane.rename(entry, to: $0) } })
                     return items + [.item("New Folder…") { [unowned self] in newFolder() }]
                 }
