@@ -61,8 +61,14 @@ public indirect enum Split: Equatable, Sendable {
     func copy(_ text: String)
     /// To the command before or after, in the terminal in front.
     func jump(_ step: Int)
-    /// A web page, in your browser.
+    /// The notes, if you had hidden them.
+    func openNotes()
+    /// A web page, in your browser or the one chosen for them, or a link to another app.
     func open(_ page: String)
+    /// Whether an app here takes links like that.
+    func opens(scheme: String) -> Bool
+    /// The text selected in the terminal in front.
+    var selection: String? { get }
     /// A folder, in the file manager.
     func open(folder: String)
     func showUpdate()
@@ -87,7 +93,7 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) var config = SSHConfig("")
     public private(set) var hosts: [SavedHost]
     public private(set) var snippets: [Snippet]
-    public var settings: Preferences { didSet { if settings != oldValue { keep(settingsStore, settings); changed() } } }
+    public var settings: Preferences { didSet { if settings != oldValue { keep(settingsStore, settings); if isTicking { publish(); if !hopTakesAlerts { forHop = []; alertStore.remove() } }; changed() } } }
     public weak var window: WorkspaceWindow?
     /// Why AIs can't connect, if they can't.
     public private(set) var aiProblem: String?
@@ -96,7 +102,7 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) var sets: [TabSet]
 
     public private(set) lazy var updater = Updater(self)
-    public private(set) lazy var webApps = WebApps { [weak self] in self?.changed() } show: { [weak self] in self?.window?.open($0) }
+    public private(set) lazy var webApps = WebApps { [weak self] in self?.publish(); self?.changed() } show: { [weak self] in self?.window?.open($0) }
     public private(set) lazy var runs = SnippetRuns { [weak self] in self?.changed() }
     var isOpen: Bool { isTicking }
 
@@ -105,6 +111,15 @@ public indirect enum Split: Equatable, Sendable {
     private let snippetStore = Store<[Snippet]>(name: "snippets")
     private let setStore = Store<[TabSet]>(name: "workspaces")
     private let tabStore = Store<[SavedTab]>(name: "tabs")
+    let linkStore = Store<LinkList>(name: "links"), tabListStore = Store<TabList>(name: "tabs-open"), alertStore = Store<AlertList>(name: "alerts")
+    var publishedTabs: TabList?, forHop: [(session: String, entry: AlertList.Entry)] = [], hopWait = 2.0, lastRefusal = Date.distantPast
+    /// Part of each tab's id in a link, so one from before opens nothing.
+    let launch = String(UUID().uuidString.prefix(8)).lowercased()
+    private var ticks = 0
+    var published: LinkList?, waitingLinks: [String] = []
+    private(set) var knowsDevices = false
+    /// Which of the other apps are on this computer.
+    public internal(set) var apps: Set<OtherApp> = []
     private var count = 0
     private var server: AIServer?
     private var isTicking = false
@@ -131,8 +146,13 @@ public indirect enum Split: Equatable, Sendable {
         if settings.restoresTabs { restore() }
         if tabs.isEmpty { newTab() }
         do { server = try AIServer(self) } catch { aiProblem = error.localizedDescription; Log.add("AIs can't connect", error) }
+        // Left behind if it was cut short last time.
+        clearHopFiles()
         isTicking = true
         tick()
+        findApps()
+        publish()
+        followWaiting()
         refreshDevices()
         updater.begin()
         Main.after(1) { [weak self] in self?.greet() }
@@ -198,6 +218,7 @@ public indirect enum Split: Equatable, Sendable {
         if let new = found.hosts { hosts = new; keep(hostStore, new) }
         if let new = found.snippets { snippets = new; keep(snippetStore, new) }
         if let new = found.workspaces { sets = new.filter { !$0.tabs.isEmpty }; keep(setStore, sets) }
+        publish()
         changed()
     }
 
@@ -205,6 +226,7 @@ public indirect enum Split: Equatable, Sendable {
         saveTabs()
         isTicking = false
         server?.stop()
+        clearHopFiles()
         // Nothing would bring them back, so none is left running unseen.
         let ending = settings.restoresTabs ? [] : sessions.values.filter(\.outlastsUmbra)
         for session in ending { session.endThere() }
@@ -212,13 +234,16 @@ public indirect enum Split: Equatable, Sendable {
         for session in sessions.values { session.hangUp() }
         for tab in tabs { tab.files?.close() }
         webApps.stopAll()
+        publish()
         runs.stop()
         updater.finish()
     }
 
     private func tick() {
         guard isTicking else { return }
-        for session in sessions.values { session.watch(); session.watchConnection(); if session.isShared { session.tick() } }
+        for session in sessions.values { session.watch(); session.watchConnection(); if session.hasNotes { session.tick() } }
+        ticks += 1
+        if ticks % 5 == 1 { publishTabs() }
         Main.after(0.4) { [weak self] in self?.tick() }
     }
 
@@ -335,6 +360,7 @@ public indirect enum Split: Equatable, Sendable {
         if let index = sets.firstIndex(where: { $0.id == set.id }) { sets[index] = set } else { sets.append(set) }
         sets.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         keep(setStore, sets)
+        publish()
         changed()
     }
     public func delete(_ set: TabSet) {
@@ -342,6 +368,7 @@ public indirect enum Split: Equatable, Sendable {
             guard let self else { return }
             sets.removeAll { $0.id == set.id }
             keep(setStore, sets)
+            publish()
             changed()
         }
     }
@@ -357,10 +384,10 @@ public indirect enum Split: Equatable, Sendable {
 
     public var tab: Tab? { tabs.indices.contains(selected) ? tabs[selected] : nil }
     public var session: Session? { tab.flatMap { sessions[$0.focused] } }
-    /// Whose notes to show: this terminal's, or those of the one beside it that an AI is helping with.
+    /// Whose notes to show: this terminal's, or those of the one beside it that has some.
     public var noted: Session? {
-        if let session, session.isShared { return session }
-        return tab?.split?.sessions.lazy.compactMap { self.sessions[$0] }.first { $0.isShared }
+        if let session, session.hasNotes { return session }
+        return tab?.split?.sessions.lazy.compactMap { self.sessions[$0] }.first { $0.hasNotes }
     }
     public func title(_ tab: Tab) -> String { tab.document.map { $0.name + ($0.isEdited ? " •" : "") } ?? (tab.files != nil ? "Files" : sessions[tab.focused]?.title ?? "") }
 
@@ -515,6 +542,7 @@ public indirect enum Split: Equatable, Sendable {
     func remove(_ id: String) {
         guard let session = sessions.removeValue(forKey: id) else { return }
         session.closed()
+        forgetAlert(id)
         guard let tab = tabs.first(where: { $0.split?.sessions.contains(id) == true }) else { return }
         let before = tab.split!.sessions
         guard let rest = tab.split!.removing(id) else { return drop(tab) }
@@ -532,7 +560,7 @@ public indirect enum Split: Equatable, Sendable {
         guard window?.isInFront == true else { return }
         for session in tab?.split?.sessions.compactMap({ sessions[$0] }) ?? [] where session.attention != nil {
             session.attention = nil
-            window?.forget(notice: session.id)
+            forgetAlert(session.id)
         }
     }
 
@@ -542,7 +570,7 @@ public indirect enum Split: Equatable, Sendable {
     func heed(_ event: Session.Happening, in session: Session) {
         guard session.program == nil, sessions[session.id] != nil, !isWatched(session) else { return }
         // Titles are Umbra's own words, so no program can pass its message off as something else.
-        let name = Safety.line(session.title, most: 40), long = Double(settings.longCommand)
+        let name = Safety.line(session.plainName, most: 40), long = Double(settings.longCommand)
         let title: String, words: String, tells: Bool, gap: Double
         switch event {
         case .ended(let code, let seconds):
@@ -575,7 +603,7 @@ public indirect enum Split: Equatable, Sendable {
         }
         guard tells, Date().timeIntervalSince(session.lastNotice) >= gap else { return }
         session.lastNotice = Date()
-        window?.notify(Notice(session: session.id, title: title, words: words))
+        alert(Notice(session: session.id, title: title, words: words), session.attention ?? .finished, about: session)
     }
 
     /// What the last command printed, on the clipboard.
@@ -654,12 +682,15 @@ public indirect enum Split: Equatable, Sendable {
     public func refreshDevices() {
         Main.background { (Tailnet.load(), SSHConfig.load()) } then: { [weak self] result in
             guard let self, case .success(let (found, config)) = result else { return }
+            findApps()
             if found != nil && found! != devices || config != self.config || isTailscaleOn != (found != nil) {
                 if let found { devices = found }
                 isTailscaleOn = found != nil
                 self.config = config
                 changed()
             }
+            if !knowsDevices { knowsDevices = true; if isTicking { followWaiting() } }
+            publish()
             Main.after(20) { [weak self] in if self?.isTicking == true { self?.saveTabs(); self?.refreshDevices() } }
         }
     }
@@ -674,19 +705,23 @@ public indirect enum Split: Equatable, Sendable {
         if let index = hosts.firstIndex(where: { $0.id == host.id }) { hosts[index] = host } else { hosts.append(host) }
         hosts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         keep(hostStore, hosts)
+        publish()
         changed()
     }
-    public func delete(_ host: SavedHost) { hosts.removeAll { $0.id == host.id }; keep(hostStore, hosts); changed() }
+    public func delete(_ host: SavedHost) { hosts.removeAll { $0.id == host.id }; keep(hostStore, hosts); publish(); changed() }
 
     public func save(_ snippet: Snippet) throws {
         guard !snippet.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Problem("Type a command for the snippet.") }
         var snippet = snippet
+        // One called after its command is called after the new one.
+        if let old = snippets.first(where: { $0.id == snippet.id }), old.name == snippet.name, old.name == String(old.command.prefix(40)) { snippet.name = "" }
         if snippet.name.trimmingCharacters(in: .whitespaces).isEmpty { snippet.name = String(snippet.command.prefix(40)) }
         if let index = snippets.firstIndex(where: { $0.id == snippet.id }) { snippets[index] = snippet } else { snippets.append(snippet) }
         keep(snippetStore, snippets)
+        publish()
         changed()
     }
-    public func delete(_ snippet: Snippet) { snippets.removeAll { $0.id == snippet.id }; keep(snippetStore, snippets); changed() }
+    public func delete(_ snippet: Snippet) { snippets.removeAll { $0.id == snippet.id }; keep(snippetStore, snippets); publish(); changed() }
 
     /// Types it where you are. It's your own text, so a snippet of several lines is fine.
     public func use(_ snippet: Snippet) {
@@ -719,7 +754,7 @@ public indirect enum Split: Equatable, Sendable {
     public func status(_ tab: Tab) -> (words: String, progress: Double?) {
         if let document = tab.document { return (document.isSaving ? "Saving" : document.isEdited ? "Not saved" : "On \(document.place.name)", nil) }
         guard let session = sessions[tab.focused] else { return (tab.files == nil ? "" : "Files", nil) }
-        let steps = session.isShared ? session.notes.steps : [], behind = steps.filter { ![.todo, .running].contains($0.status) }.count
+        let steps = session.hasNotes ? session.notes.steps : [], behind = steps.filter { ![.todo, .running].contains($0.status) }.count
         if let running = steps.first(where: { $0.status == .running }) { return ("Running \(running.command.prefix(60))", Double(behind) / Double(steps.count)) }
         if !steps.isEmpty { return ("\(behind) of \(steps.count) steps done", Double(behind) / Double(steps.count)) }
         if let wants = attention(tab) { return (wants.words, nil) }
@@ -773,6 +808,7 @@ public indirect enum Split: Equatable, Sendable {
             action("Restore from Backup") { [weak self] in self?.restoreBackup() },
         ]
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
+        all += sending.map { one in action(one.title, one.title.hasSuffix("Hop") ? "What you've selected, or the last output" : one.title.hasPrefix("Show") ? "The files and lines the last command named" : "This folder, or the file you've selected") { one.run() } }
         if let document, document.isEdited { all.insert(action("Save \(document.name)", document.place.name, .files) { document.save() }, at: 0) }
         if let session {
             if session.canSetUp { all.append(action("Set Up Command Marks on \(session.isRemote ? session.title : "This Computer")", "Alerts and results") { [weak self] in self?.setUp(session) }) }

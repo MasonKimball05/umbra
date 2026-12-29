@@ -41,7 +41,7 @@ struct EclipseSide: View {
                     PlacesList(parts: [.workspaces])
                 }.padding(.horizontal, 6).padding(.bottom, 8)
             }
-            HStack(spacing: 0) { TerminalButtons(showsWords: true); Spacer(minLength: 0) }.padding(.leading, 10).padding(.vertical, 6)
+            VStack(alignment: .leading, spacing: 0) { TerminalButtons(showsWords: true); SendButton() }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.vertical, 6)
             SideFoot()
         }
     }
@@ -61,6 +61,7 @@ struct EclipseSide: View {
             }
             UpdateButton(showsWords: false)
             TerminalButtons(isDown: true)
+            SendButton(showsWords: false)
             IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }
             ThemeMenu { BarLabel(icon: "paintpalette", title: "Theme", showsWords: false) }.fixedSize()
             IconButton(name: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
@@ -115,6 +116,19 @@ struct TabRow: View {
         .foregroundStyle(look.isShared ? theme.ai.color : look.isSelected ? theme.accent.color : theme.faint.color)
         .background(RoundedRectangle(cornerRadius: 9).fill(look.isSelected ? SwiftUI.Color.white.opacity(theme.isDark ? 0.15 : 0.85) : isHovered ? theme.hover : .clear))
         .onHover { isHovered = $0 }.help(isRail ? look.title : "")
+    }
+}
+
+/// To Hop and Loom, if they're here.
+struct SendButton: View {
+    @EnvironmentObject var model: AppModel
+    var showsWords = true
+    var body: some View {
+        let all = model.workspace.sending
+        if !all.isEmpty {
+            Menu { ForEach(all, id: \.title) { one in Button(one.title) { one.run() } } } label: { BarLabel(icon: "arrowshape.turn.up.right", title: "Send To", showsWords: showsWords) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Send what you've selected, or the last output, to another app").accessibilityLabel("Send To")
+        }
     }
 }
 

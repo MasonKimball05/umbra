@@ -2,6 +2,17 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+## 0.6.0
+
+- Works with Hop, Eclipse and Loom, where they're on the same computer. Look under Your other apps in Settings.
+- Send To, above a terminal: ask Claude in Hop about what you've selected or the last output, or open your folder in Loom.
+- Hold ⌘ (Ctrl on Ubuntu) and click a file's name in a terminal to open it in Loom. Send To can also list a failed command's errors there.
+- Web apps and links can open in Eclipse, in the Space you choose, instead of your usual browser.
+- Other apps can open folders, devices, workspaces and tabs in Umbra with a link. A link can't run a command.
+- Eclipse can suggest commands. They wait in the notes of a new terminal until you press Run.
+- If you turn it on, Hop can show Umbra's alerts and list your snippets by name.
+- Fixed on the Mac: pressing Stop on a snippet that runs on several devices could freeze Umbra.
+
 ## 0.5.0
 
 - Save the tabs you have open as a workspace, with their devices, folders and splits. Open them all again with one click.

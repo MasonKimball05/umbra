@@ -190,6 +190,28 @@ import UmbraCore
             for one in workspace.canLast { check(one.name, workspace.lasts(on: one.id)) { workspace.setLasts($0, on: one.id) } }
             add(label("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.", "muted", "detail", wraps: true), to: all)
         }
+        if !workspace.apps.isEmpty {
+            add(label("Your other apps", "title"), to: all)
+            if workspace.apps.contains(.eclipse) {
+                let (spaceRow, space) = field("Space in Eclipse", now.eclipseSpace, "The one you're in")
+                on(space, "changed") { workspace.settings.eclipseSpace = text(of: space) }
+                gtk_widget_set_visible(spaceRow, now.pagesInEclipse ? 1 : 0)
+                add(choice("Open web pages in", ["Your usual browser", "Eclipse"], now.pagesInEclipse ? 1 : 0) { workspace.settings.pagesInEclipse = $0 == 1; gtk_widget_set_visible(spaceRow, $0 == 1 ? 1 : 0) }, to: all)
+                add(spaceRow, to: all)
+            }
+            if workspace.apps.contains(.hop) {
+                func check(_ title: String, _ words: String, _ isOn: Bool, _ set: @escaping @MainActor (Bool) -> Void) {
+                    let box = gtk_check_button_new_with_label(title)!
+                    gtk_check_button_set_active(the(box), isOn ? 1 : 0)
+                    on(box, "toggled") { set(gtk_check_button_get_active(the(box)) != 0) }
+                    add(box, to: all)
+                    add(label(words, "muted", "detail", wraps: true), to: all)
+                }
+                check("Show alerts in Hop", "Hop gets the tab's name and what happened, never the command. If Hop doesn't show one within 2 seconds, Umbra does. Hop 1.10.0 can't show them yet, so they'd all come 2 seconds late.", now.alertsInHop) { workspace.settings.alertsInHop = $0 }
+                check("List snippets in Hop", "Only their names. Hop opens one here, and you copy or run it.", now.snippetsInHop) { workspace.settings.snippetsInHop = $0 }
+            }
+            add(label(workspace.appsWords, "muted", "detail", wraps: true), to: all)
+        }
         add(label("Updates", "title"), to: all)
         let checks = gtk_check_button_new_with_label("Check for updates once a day")!
         gtk_check_button_set_active(the(checks), now.checksForUpdates ? 1 : 0)

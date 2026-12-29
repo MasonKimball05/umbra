@@ -122,6 +122,8 @@ struct TabMenu: View {
             Button("Split Side by Side") { workspace.select(index); workspace.split(.sideBySide) }
             Button("Split Top and Bottom") { workspace.select(index); workspace.split(.stacked) }
             Divider()
+            // They're about the terminal in front.
+            if index == workspace.selected, !workspace.sending.isEmpty { ForEach(workspace.sending, id: \.title) { one in Button(one.title) { one.run() } }; Divider() }
         }
         if index > 0 { Button(isDown ? "Move Up" : "Move Left") { workspace.move(from: index, to: index - 1) } }
         if index < workspace.tabs.count - 1 { Button(isDown ? "Move Down" : "Move Right") { workspace.move(from: index, to: index + 1) } }
@@ -153,7 +155,7 @@ struct TabStrip: View {
             }
             IconButton(name: "plus", help: "New tab (⌘T)") { workspace.newTab() }
             Spacer(minLength: 0)
-            ViewThatFits(in: .horizontal) { TerminalButtons(showsWords: true); TerminalButtons() }
+            ViewThatFits(in: .horizontal) { HStack(spacing: 2) { TerminalButtons(showsWords: true); SendButton() }; HStack(spacing: 2) { TerminalButtons(); SendButton(showsWords: false) } }
         }
         .padding(.leading, clearsButtons ? 84 : 2).padding(.trailing, 8)
         .frame(height: CGFloat(Look.topBar))
@@ -247,7 +249,7 @@ struct TerminalFrame: View {
     var body: some View {
         let theme = model.theme, inShadow = !isAlone && !isFocused
         VStack(spacing: 0) {
-            if session.isShared || !isAlone { header }
+            if session.hasNotes || !isAlone { header }
             Holder(pane: model.view(session)) { model.workspace.focus(session.id) }
         }
         .overlay { if inShadow { theme.chrome.color.opacity(Look.shade).allowsHitTesting(false) } }
@@ -264,8 +266,9 @@ struct TerminalFrame: View {
                 if !model.showsNotes { Button("Notes") { model.showsNotes = true }.buttonStyle(.plain).foregroundStyle(theme.muted.color) }
                 Button("Stop") { session.stopSharing() }.buttonStyle(.plain).fontWeight(.semibold).help("AIs can no longer read it. A command an AI started is interrupted.")
             } else {
-                Text(session.title).foregroundStyle(theme.muted.color).lineLimit(1).truncationMode(.middle)
+                Text(session.suggestedBy == nil ? session.title : "Commands from another app are waiting in the notes").foregroundStyle(theme.muted.color).lineLimit(1).truncationMode(.middle)
                 Spacer()
+                if session.hasNotes, !model.showsNotes { Button("Notes") { model.showsNotes = true }.buttonStyle(.plain).foregroundStyle(theme.muted.color) }
             }
         }
         .font(.system(size: 11.5)).padding(.leading, 12).padding(.trailing, 10).frame(height: CGFloat(Look.paneHeader))

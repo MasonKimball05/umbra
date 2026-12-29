@@ -65,8 +65,14 @@ pid_t cpty_start(char *const argv[], char *const envp[], const char *cwd, int in
 }
 
 void cpty_await(pid_t pid) {
-    siginfo_t info;
-    while (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) != 0 && errno == EINTR) {}
+    while (1) {
+        siginfo_t info;
+        memset(&info, 0, sizeof info);
+        if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) != 0) { if (errno == EINTR) continue; return; }
+        if (info.si_code == CLD_EXITED || info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return;
+        // macOS also comes back for one that's only held still.
+        usleep(2000);
+    }
 }
 
 // Swift can't call fork, and only async-signal-safe calls are allowed between fork and exec.
@@ -92,6 +98,7 @@ int cpty_reap(pid_t pid, int block) {
     int status;
     pid_t got;
     do got = waitpid(pid, &status, block ? 0 : WNOHANG); while (got < 0 && errno == EINTR);
+    if (got == 0) return -2;
     if (got != pid) return -1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }

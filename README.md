@@ -14,9 +14,10 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Alerts** when a long command finishes or fails, or a program such as Claude Code needs you, while you're looking elsewhere. The tab is marked too.
 - **Command marks.** A tick or a cross beside each command shows whether it worked. Jump from one to the next, or copy just the last one's output.
 - **Themes.** 23 of them, dark and light, from the Theme button.
+- **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Loom, and open things in Umbra from any of them.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.5.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+Umbra is new: this is version 0.6.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -49,6 +50,7 @@ The arrow on a tab opens its menu: rename, split, share with AI, move or close. 
 | Save the open file | ⌘S | Ctrl+S |
 | Web apps | ⇧⌘B | Ctrl+Shift+B |
 | Run on several devices | ⇧⌘R | Ctrl+Shift+R |
+| Ask Claude in Hop / open in Loom | ⇧⌘H / ⇧⌘L | Ctrl+Shift+H / Ctrl+Shift+L |
 | Share with AIs | ⇧⌘A | Ctrl+Shift+A |
 | Sidebar / notes | ⌃⌘S / ⌥⌘0 | F9 / F10 |
 | Settings | ⌘, | Ctrl+, |
@@ -64,6 +66,41 @@ These use the system's `ssh`, and need a key: passwords only work in a terminal.
 **Editing files.** Umbra opens text files up to 2 MB. Saving keeps the file's owner, permissions and line endings. If something else changed the file meanwhile, Umbra asks before replacing it. Where it can, it writes a new copy first and then swaps it in, so a lost connection doesn't leave half a file. It can't save files that need `sudo`.
 
 **One snippet, several devices.** Choose **Run on Several Devices**, tick the devices and press Run. It runs without a terminal, so it can't answer a question such as `sudo` asking for a password. **Stop** ends it on this computer. On another device it closes the connection, and the command may go on there.
+
+## With Hop, Eclipse and Loom
+
+Each part shows only if that app is on the same computer and takes links.
+
+**Ask Claude in Hop.** Select some text in a terminal, or nothing to use what the last command printed, then choose **Send To** > **Ask Claude in Hop**. Hop opens with the text attached, up to 20,000 letters. Known kinds of secrets are hidden first, but look it over: nothing goes to Claude until you press Return in Hop.
+
+**Open in Loom.** The same menu opens the folder you're in. Select a file name first, with a line if you like (`src/app.py:12`), to open that. In Files, right-click a file on this computer.
+
+**Files in what's printed.** Hold ⌘ (Ctrl on Ubuntu) and click a file's name in a terminal on this computer, such as `src/app.py:12:5` or `File "views.py", line 12`. It opens in Loom at that line, if the file is there.
+
+**Show Errors in Loom.** After a command fails, **Send To** offers this. Loom lists the files and lines the command named. Umbra sends up to 200, never the command itself, and hides known kinds of secrets first. It needs command marks.
+
+**Pages in Eclipse.** In Settings, under **Your other apps**, choose Eclipse for web pages and type the name of a Space, or leave it empty for the one you're in. If Eclipse has no Space by that name, the page doesn't open. Eclipse also sees which web apps you have open through Umbra: their names, devices and ports.
+
+**Alerts and snippets in Hop.** Both are off until you turn them on in Settings, and need a Hop newer than 1.10.0. Hop gets your name for the tab, or else its folder or device, and what happened, never the command. If Hop doesn't show an alert within 2 seconds, Umbra does. For snippets it gets only the names. Hop opens one in Umbra, where you copy or run it.
+
+**Suggested commands.** Eclipse can send commands from a page. They open in the notes of a new terminal, each with its own Run button and where it says it's from. Nothing runs until you press Run. Any app can send these, so read them first. Umbra refuses ones with invisible characters, or lines that only work together.
+
+### Links into Umbra
+
+| Link | Opens |
+| --- | --- |
+| `umbra://open?folder=/path` | A terminal in that folder on this computer |
+| `umbra://open?device=mini` | A terminal on a device or saved host, by its name in Umbra |
+| `umbra://files?device=mini` | That device's files |
+| `umbra://web?device=mini&port=8090` | A web app there. Without the port, the list of them |
+| `umbra://workspace?name=Morning` | A saved workspace. `id=` works too |
+| `umbra://tab?id=` | A terminal that's open now, by its id in `tabs-open.json` |
+| `umbra://snippet?id=` | A snippet, to copy or run yourself |
+| `umbra://suggest?text=&from=&folder=` | Commands to look at and run yourself, one on each line (`%0A`) |
+
+Write other letters in a value as in any web address: a space is `%20`. A link can't run or type a command. If a host or workspace you saved runs one of its own, Umbra asks first. It also asks before it opens a web app's port.
+
+The names and links of your devices and workspaces are in `links.json`, beside Umbra's settings, for apps such as Hop to list. `tabs-open.json` has the terminals open now, while Hop is there, and `alerts.json` the alerts for Hop, if you turned that on. Umbra removes both when it quits. Only your account can read them.
 
 ## Alerts and command marks
 

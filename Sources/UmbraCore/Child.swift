@@ -33,8 +33,19 @@ final class Child: @unchecked Sendable {
         guard pid > 0 else { throw Problem("Couldn't start \(argv.first ?? "it"): \(String(cString: strerror(why)))") }
         state.withLock { self.pid = pid }
         Thread.detachNewThread { [self] in
-            cpty_await(pid)
-            state.withLock { code = cpty_reap(pid, 1); state.broadcast() }
+            // Never waits inside the lock: whoever wants to end the program needs it.
+            while true {
+                cpty_await(pid)
+                let hasEnded = state.withLock { () -> Bool in
+                    let now = cpty_reap(pid, 0)
+                    guard now != -2 else { return false }
+                    code = now
+                    state.broadcast()
+                    return true
+                }
+                if hasEnded { return }
+                usleep(2000)
+            }
         }
     }
 

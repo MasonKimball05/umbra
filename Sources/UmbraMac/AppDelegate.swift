@@ -35,6 +35,12 @@ import UmbraCore
         model.focusTerminal()
     }
 
+    /// Links from other apps, such as Hop.
+    func application(_ app: NSApplication, open links: [URL]) {
+        for link in links { workspace.follow(link: link.absoluteString) }
+        if window != nil { window.makeKeyAndOrderFront(nil); NSApp.activate() }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ note: Notification) { workspace.end() }
@@ -94,6 +100,9 @@ import UmbraCore
             item("Save File", #selector(saveFile), "s"), .separator(),
             item("Web Apps on Your Devices…", #selector(showWebApps), "b", [.command, .shift]),
             item("Run on Several Devices…", #selector(showRuns), "r", [.command, .shift]), .separator(),
+            item("Ask Claude in Hop", #selector(askHop), "h", [.command, .shift]),
+            item("Open in Loom", #selector(openInLoom), "l", [.command, .shift]),
+            item("Show Errors in Loom", #selector(showErrors), ""), .separator(),
             item("Save Tabs as Workspace…", #selector(saveTabs)),
             item("New Host…", #selector(newHost), "n", [.command, .shift]), .separator(),
             item("Share with AIs…", #selector(toggleAI), "a", [.command, .shift]),
@@ -143,8 +152,11 @@ import UmbraCore
         case #selector(find), #selector(findNext), #selector(findPrevious): return session != nil || workspace.document?.isOpen == true
         case #selector(saveFile): return workspace.document?.isEdited == true
         case #selector(toggleSidebar): item.state = workspace.settings.showsSidebar ? .on : .off
-        case #selector(toggleNotes): item.state = model.showsNotes ? .on : .off; return session?.isShared == true
+        case #selector(toggleNotes): item.state = model.showsNotes ? .on : .off; return workspace.noted != nil
         case #selector(toggleAI): item.title = session?.isShared == true ? "Stop AI Access" : "Share with AIs…"; return session != nil
+        case #selector(askHop): item.isHidden = !workspace.apps.contains(.hop); return !item.isHidden && session != nil
+        case #selector(showErrors): item.isHidden = !workspace.apps.contains(.loom); return workspace.canShowErrors
+        case #selector(openInLoom): item.isHidden = !workspace.apps.contains(.loom); return workspace.canOpenInLoom
         default: break
         }
         return true
@@ -164,6 +176,9 @@ import UmbraCore
     @objc func saveFile() { workspace.document?.save() }
     @objc func showWebApps() { workspace.showWebApps() }
     @objc func showRuns() { workspace.showRuns() }
+    @objc func askHop() { workspace.askHop() }
+    @objc func showErrors() { workspace.showErrors() }
+    @objc func openInLoom() { workspace.openInLoom() }
     @objc func saveTabs() { workspace.saveSet() }
     @objc func newHost() { model.edit(host: nil) }
     @objc func toggleAI() { if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) } }

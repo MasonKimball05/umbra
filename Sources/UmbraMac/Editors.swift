@@ -132,6 +132,21 @@ struct SettingsView: View {
                     Text("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if !model.workspace.apps.isEmpty {
+                Section("Your other apps") {
+                    if model.workspace.apps.contains(.eclipse) {
+                        Picker("Open web pages in", selection: settings.pagesInEclipse) { Text("Your usual browser").tag(false); Text("Eclipse").tag(true) }
+                        if model.workspace.settings.pagesInEclipse { TextField("Space in Eclipse", text: settings.eclipseSpace, prompt: Text("The one you're in")) }
+                    }
+                    if model.workspace.apps.contains(.hop) {
+                        Toggle("Show alerts in Hop", isOn: settings.alertsInHop)
+                        Text("Hop gets the tab's name and what happened, never the command. If Hop doesn't show one within 2 seconds, Umbra does. Hop 1.10.0 can't show them yet, so they'd all come 2 seconds late.").font(.caption).foregroundStyle(.secondary)
+                        Toggle("List snippets in Hop", isOn: settings.snippetsInHop)
+                        Text("Only their names. Hop opens one here, and you copy or run it.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(model.workspace.appsWords).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Updates") {
                 Toggle("Check for updates once a day", isOn: settings.checksForUpdates)
                 Toggle("Download updates and install them when I quit", isOn: settings.installsUpdates).disabled(!model.workspace.settings.checksForUpdates)

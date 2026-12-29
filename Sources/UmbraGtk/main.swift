@@ -17,11 +17,16 @@ let app = umbra_app("com.masonkimball.Umbra", ProcessInfo.processInfo.environmen
 var window: AppWindow?
 // VTE leaves it to the app.
 Session.answersStatus = true
-on(app, "activate") {
+@MainActor func show() {
     if let window { return window.present() }
     Crash.begin()
     umbra_allow_marks()
     window = AppWindow(app)
 }
+on(app, "activate") { show() }
+umbra_on_open(app) { _, link, _ in
+    let link = String(cString: link!)
+    MainActor.assumeIsolated { show(); window?.workspace.follow(link: link) }
+}
 on(app, "shutdown") { window?.workspace.end() }
-exit(umbra_run(app))
+exit(umbra_run(app, CommandLine.argc, CommandLine.unsafeArgv))

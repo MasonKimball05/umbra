@@ -105,6 +105,30 @@ extension TerminalPane: TerminalRows {
         return (terminal.scrollPosition == 1 || !terminal.canScroll ? now.liveTopRow : now.capturedRange.lowerBound, terminal.getOptimalFrameSize().height / CGFloat(now.dimensions.rows), now.dimensions.rows)
     }
 
+    /// The file named at this point in the window, in Loom. A long line goes on in the rows below.
+    func openFile(at point: NSPoint) {
+        guard let workspace else { return }
+        let place = convert(point, from: nil), size = terminal.getOptimalFrameSize(), grid = terminal.terminalDimensions
+        // The size has room for a scroll bar where the system always shows one.
+        let bar = terminal.subviews.lazy.compactMap { $0 as? NSScroller }.first { !$0.isHidden && $0.scrollerStyle == .legacy }?.frame.width ?? 0
+        guard grid.cols > 0, grid.rows > 0, let screen = terminal.terminalContentSnapshot(region: .viewport, buffer: .active) else { return }
+        let row = Int((place.y - terminal.frame.minY) / (size.height / CGFloat(grid.rows))), column = Int((place.x - terminal.frame.minX) / ((size.width - bar) / CGFloat(grid.cols)))
+        guard screen.rows.indices.contains(row), column >= 0 else { return }
+        var first = row, last = row
+        while first > 0, screen.rows[first].isWrapped { first -= 1 }
+        while last + 1 < screen.rows.count, screen.rows[last + 1].isWrapped { last += 1 }
+        var line = "", at: Int?
+        for index in first...last {
+            var cell = 0
+            for one in screen.rows[index].cells {
+                if index == row, cell == column { at = line.count - (one.width == 0 ? 1 : 0) }
+                if one.width > 0 { line += one.text.isEmpty || one.text == "\0" ? " " : one.text }
+                cell += 1
+            }
+        }
+        if let at { workspace.openFile(in: line, at: at, of: session) }
+    }
+
     func heed(_ mark: CommandMark) {
         guard let now = look(.rows(0..<0)), !now.inputState.isAlternateBuffer else { return }
         margin.marks.heed(mark, at: now.cursorRow, in: self)

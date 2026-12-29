@@ -90,6 +90,14 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var lasting: [String] = []
     /// A version you didn't want.
     public var skippedUpdate = ""
+    /// Web pages go to Eclipse rather than your usual browser.
+    public var pagesInEclipse = false
+    /// The Space they open in. Empty for the one you're in.
+    public var eclipseSpace = ""
+    /// Hop shows Umbra's alerts, and Umbra those it doesn't.
+    public var alertsInHop = false
+    /// Hop may know your snippets' names, never what's in them.
+    public var snippetsInHop = false
 
     public init() {}
 
@@ -114,6 +122,10 @@ public struct Preferences: Codable, Equatable, Sendable {
         longCommand = min(3600, max(1, value(.longCommand, longCommand)))
         lasting = value(.lasting, lasting)
         skippedUpdate = value(.skippedUpdate, skippedUpdate)
+        pagesInEclipse = value(.pagesInEclipse, pagesInEclipse)
+        eclipseSpace = value(.eclipseSpace, eclipseSpace)
+        alertsInHop = value(.alertsInHop, alertsInHop)
+        snippetsInHop = value(.snippetsInHop, snippetsInHop)
     }
 
     /// The choices for `longCommand`.
@@ -152,6 +164,8 @@ final class Store<Value: Codable> {
         Log.add("The file with your \(name) couldn't be read. It's kept as \(aside.lastPathComponent)")
         return nil
     }
+
+    func remove() { try? FileManager.default.removeItem(at: file) }
 
     func save(_ value: Value) throws {
         try Folder.prepare()

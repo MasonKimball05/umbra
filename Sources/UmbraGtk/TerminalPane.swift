@@ -31,7 +31,7 @@ import UmbraCore
         vte_terminal_set_scroll_on_output(vte, 0)
         vte_terminal_set_scroll_on_keystroke(vte, 1)
         vte_terminal_set_mouse_autohide(vte, 1)
-        umbra_find_links(vte)
+        umbra_find_links(vte, !session.isRemote && owner.workspace.apps.contains(.loom) ? 1 : 0)
         gtk_widget_add_css_class(terminal, "terminal")
         // The empty layer on top only tells when the size changes, which VTE itself doesn't.
         let layers = grows(gtk_overlay_new()!, down: true), measure = margin
@@ -206,9 +206,17 @@ import UmbraCore
         guard let found = marked ?? plain else { return }
         let address = String(cString: found)
         g_free(found)
-        guard let url = URL(string: address), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else { return }
-        let window: UnsafeMutablePointer<GtkWindow> = the(owner.window)
-        if marked != nil { owner.confirm("Open this link?", String(address.prefix(500)), yes: "Open") { umbra_open(window, address) } } else { umbra_open(window, address) }
+        guard let url = URL(string: address), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else {
+            if marked == nil { owner.workspace.openFile(in: address, at: 0, of: session) }
+            return
+        }
+        if marked != nil { owner.confirm("Open this link?", String(address.prefix(500)), yes: "Open") { [weak owner] in owner?.open(address) } } else { owner.open(address) }
+    }
+
+    var selection: String? {
+        guard vte_terminal_get_has_selection(the(terminal)) != 0, let words = vte_terminal_get_text_selected(the(terminal), VTE_FORMAT_TEXT) else { return nil }
+        defer { g_free(words) }
+        return String(cString: words)
     }
 
     private func menu() -> [MenuItem] {
@@ -219,7 +227,8 @@ import UmbraCore
         return items + [
             .item("Paste") { vte_terminal_paste_clipboard(vte) },
             .item("Select All") { vte_terminal_select_all(vte) },
-            .item("Copy Last Output") { workspace.copyLastOutput() }, .line,
+            .item("Copy Last Output") { workspace.copyLastOutput() },
+        ] + workspace.sending.map { one in .item(one.title) { one.run() } } + [.line,
             .item("Previous Command") { workspace.jump(-1) },
             .item("Next Command") { workspace.jump(1) }, .line,
             .item("Split Side by Side") { workspace.split(.sideBySide) },
@@ -234,15 +243,19 @@ import UmbraCore
         for (name, isOn) in [("focused", isFocused && !isAlone), ("shadow", !isFocused && !isAlone), ("runs", runs)] {
             if isOn { gtk_widget_add_css_class(root, name) } else { gtk_widget_remove_css_class(root, name) }
         }
-        let now = "\(session.isShared) \(session.mode) \(isAlone) \(showsNotes) \(session.title)"
+        let now = "\(session.isShared) \(session.hasNotes) \(session.mode) \(isAlone) \(showsNotes) \(session.title)"
         guard now != bannerNow else { return }
         bannerNow = now
-        gtk_widget_set_visible(banner, session.isShared || !isAlone ? 1 : 0)
+        gtk_widget_set_visible(banner, session.hasNotes || !isAlone ? 1 : 0)
         for (name, isOn) in [("shared", session.isShared), ("runs", runs)] {
             if isOn { gtk_widget_add_css_class(banner, name) } else { gtk_widget_remove_css_class(banner, name) }
         }
         empty(banner)
-        guard session.isShared else { return add(grows(label(session.title, "muted")), to: banner) }
+        guard session.isShared else {
+            add(grows(label(session.suggestedBy == nil ? session.title : "Commands from another app are waiting in the notes", "muted")), to: banner)
+            if session.hasNotes, !showsNotes { add(button("Notes", "flat", "compact") { [weak self] in self?.owner.openNotes() }, to: banner) }
+            return
+        }
         add(label("✦", "ai"), to: banner)
         add(grows(label(runs ? "AIs can read this and run commands" : "AIs can read this", "ai")), to: banner)
         if !showsNotes { add(button("Notes", "flat", "compact") { [weak self] in self?.owner.openNotes() }, to: banner) }

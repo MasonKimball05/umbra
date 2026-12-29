@@ -13,12 +13,13 @@ struct NotesView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Text(notes.author.isEmpty ? session.openedBy ?? "Notes" : "Notes from \(notes.author)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(session.suggestedBy != nil ? "From another app" : notes.author.isEmpty ? session.openedBy ?? "Notes" : "Notes from \(notes.author)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Spacer()
                     IconButton(name: "sidebar.right", help: "Hide the notes (⌥⌘0)") { model.showsNotes = false }
                 }
-                ModeSwitch(session: session)
-                Text(session.mode == .run ? "AIs run commands here by themselves." : "Nothing runs until you press Run.").font(.system(size: 11.5)).foregroundStyle(theme.muted.color)
+                if session.isShared { ModeSwitch(session: session) }
+                if let source = session.suggestedSource { Text(source).font(.system(size: 12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+                Text(session.notesWords).font(.system(size: 11.5)).foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
             }.padding(.leading, 14).padding(.trailing, 10).padding(.top, 8).padding(.bottom, 12)
             Rectangle().fill(theme.border.color).frame(height: 1)
             ScrollView {

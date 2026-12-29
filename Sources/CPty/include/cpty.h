@@ -8,7 +8,7 @@ pid_t cpty_start(char *const argv[], char *const envp[], const char *cwd, int in
 /// Until it has ended. It still has to be reaped, so its pid stays its own.
 void cpty_await(pid_t pid);
 int cpty_resize(int master, int cols, int rows);
-/// -1 while running, else the exit code (128 + signal if killed).
+/// The exit code (128 + signal if killed). -2: still running, if not told to wait. -1: there is none.
 int cpty_reap(pid_t pid, int block);
 /// Whether the shell itself is in front (1), or a program it started is (0). -1 if it can't be told.
 int cpty_at_prompt(int master, pid_t shell);

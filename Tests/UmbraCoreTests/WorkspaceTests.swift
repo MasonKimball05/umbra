@@ -15,11 +15,14 @@ import Testing
     func closeWindow() { closed = true }
     func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { asked.append(title); then(answer) }
     func open(_ page: String) { opened = page }
+    var schemes: Set<String> = [], selection: String?
+    func opens(scheme: String) -> Bool { schemes.contains(scheme) }
     var isInFront = false, notices: [Notice] = [], copied = "", told: [String] = []
     func notify(_ notice: Notice) { notices.append(notice) }
     func forget(notice session: String) { notices.removeAll { $0.session == session } }
     func copy(_ text: String) { copied = text }
     func jump(_ step: Int) {}
+    func openNotes() { shown.append("notes") }
     var answer = 0, opened = "", shown: [String] = [], file: String?
     func open(folder: String) { opened = folder }
     func showUpdate() { shown.append("update") }

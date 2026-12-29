@@ -169,6 +169,18 @@ private let server = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server"
         #expect(!FileManager.default.fileExists(atPath: mark))
     }
 
+    /// On the Mac, one held still for a moment was taken for ended, and then nothing could end it.
+    @Test func stoppingOftenNeverGetsStuck() async throws {
+        for turn in 0..<150 {
+            let child = Child(["/bin/sleep", "30"])
+            try child.run()
+            if turn % 3 == 0 { usleep(UInt32(turn * 10)) }
+            for signal in [SIGSTOP, SIGTERM, SIGCONT] { child.send(signal, all: true); if turn % 2 == 0 { usleep(300) } }
+            #expect(try await soon { !child.isRunning })
+            #expect(child.wait() == 128 + SIGTERM)
+        }
+    }
+
     @Test func aLotOfOutputIsCut() async throws {
         let runs = SnippetRuns {}, here = Machine(target: nil, name: "here", isOnline: true)
         runs.snippet = Snippet(name: "x", command: "i=0; while [ $i -lt 40000 ]; do echo \"line $i\"; i=$((i+1)); done")
@@ -193,7 +205,8 @@ private let server = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server"
     @Test func aFreePort() {
         let one = cnet_free_port(0)
         #expect(one > 1023)
-        #expect(cnet_free_port(one) == one)
+        // Tests running beside this one can take it in between, so once is enough.
+        #expect((0..<20).contains { _ in let port = cnet_free_port(0); return cnet_free_port(port) == port })
         #expect(cnet_free_port(80) > 1023)
     }
 }
@@ -232,7 +245,7 @@ private final class Page: @unchecked Sendable {
 
 /// They share Umbra's folder with the workspace's own tests, so they're part of those.
 extension WorkspaceTests {
-    private func until(_ seconds: Double = 15, _ test: () -> Bool) async throws -> Bool {
+    func until(_ seconds: Double = 15, _ test: () -> Bool) async throws -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end { if test() { return true }; try await Task.sleep(for: .milliseconds(30)) }
         return test()
@@ -258,6 +271,26 @@ extension WorkspaceTests {
         // Its name is kept.
         let later = WebApps {} show: { _ in }
         #expect(later.remembered.map(\.name) == ["Homebase"])
+    }
+
+    @Test func webAppsForEclipse() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        window.schemes = ["eclipse-browser"]
+        workspace.begin()
+        var page: Page?
+        defer { page?.stop(); workspace.end() }
+        func listed() -> [LinkList.WebApp]? { (try? Data(contentsOf: Folder.data.appendingPathComponent("links.json"))).flatMap { try? JSONDecoder().decode(LinkList.self, from: $0) }?.webApps }
+        let apps = workspace.webApps
+        apps.start = { _, local, _ in page = Page(local, "HTTP/1.0 400 Bad Request\r\n\r\nClient sent an HTTP request to an HTTPS server."); return ["/bin/sleep", "60"] }
+        apps.open(Listener(port: 8443), on: Machine(target: SSHTarget(address: "mini"), name: "My mini", isOnline: true))
+        // Not before it's known to be a page, and how to open it.
+        #expect(listed() == [])
+        #expect(try await until { listed()?.isEmpty == false })
+        let tunnel = try #require(apps.tunnels.first)
+        #expect(listed() == [.init(name: "Port 8443", device: "My mini", port: tunnel.local, page: "https://localhost:\(tunnel.local)", link: "umbra://web?device=My%20mini&port=8443")])
+        apps.stop(tunnel)
+        #expect(listed() == [])
     }
 
     @Test func aWebAppThatIsnt() async throws {

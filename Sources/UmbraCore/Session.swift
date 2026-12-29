@@ -123,6 +123,14 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     public private(set) var openedBy: String?
     public var mode = AIMode.recommend { didSet { changed() } }
     public private(set) var notes = Notes()
+    /// Where the commands in the notes say they're from, when another app sent them with a link. Not an AI, and it can't read this.
+    public private(set) var suggestedBy: String?
+    /// Anyone can write this into a link.
+    public var suggestedSource: String? { suggestedBy.map { $0.isEmpty ? "It doesn't say where it's from." : "Says it's from \($0)" } }
+    public var notesWords: String {
+        mode == .run ? "AIs run commands here by themselves." : "Nothing runs until you press Run." + (suggestedBy == nil ? "" : " Any app or page can send this, so read each command first.")
+    }
+    public var hasNotes: Bool { isShared || suggestedBy != nil }
     private var screen: Screen?
     private(set) var newlines = 0
     private(set) var received = 0
@@ -145,6 +153,15 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         case .local: return programTitle.isEmpty ? Self.shellName : programTitle
         }
     }
+    /// For alerts and other apps: your own name for it, its device or its folder. Never what a program calls itself, as many shells make that the command.
+    var plainName: String {
+        if !customTitle.isEmpty { return customTitle }
+        if case .ssh(_, let name, _) = place { return name }
+        guard let folder else { return "Terminal" }
+        return folder == Folder.home ? "Home" : folder == "/" ? "/" : Path.name(folder)
+    }
+    /// The shell's own number, for one on this computer.
+    var pid: Int32? { isRemote ? nil : pty?.pid }
     public var isRemote: Bool { if case .ssh = place { true } else { false } }
 
     // MARK: Running
@@ -627,6 +644,13 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             }
         }
         notes = new
+        suggestedBy = nil
+        changed()
+    }
+
+    func suggest(_ new: Suggestion) {
+        notes = Notes(steps: new.steps, changed: Date())
+        suggestedBy = new.from
         changed()
     }
 

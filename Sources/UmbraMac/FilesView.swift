@@ -116,6 +116,7 @@ struct PaneView: View {
                 .contextMenu(forSelectionType: String.self) { names in
                     if names.count == 1, let entry = pane.entries.first(where: { names.contains($0.name) }) {
                         if entry.kind != .other { Button("Open") { pane.open(entry) } }
+                        if pane.place == .here, model.workspace.apps.contains(.loom) { Button("Open in Loom") { model.workspace.showInLoom(Path.join(pane.path, entry.name)) } }
                         Button("Rename…") { Ask.text("Rename", "", entry.name) { pane.rename(entry, to: $0) } }
                     }
                     Button("New Folder…") { Ask.text("New folder", "", "") { pane.makeFolder($0) } }

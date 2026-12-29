@@ -116,7 +116,18 @@ typealias Layout = UmbraCore.Layout
     func beginAlerts() { _ = alerts }
     /// Whether the bar beside the island has room for words. An update's button needs some of it.
     func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.button == nil ? 0 : 60) }
-    func open(_ page: String) { if let page = URL(string: page) { NSWorkspace.shared.open(page) } }
+    func open(_ page: String) {
+        guard let there = URL(string: workspace.address(for: page)) else { return }
+        // If Eclipse has gone meanwhile, the browser still does.
+        if !NSWorkspace.shared.open(there), let page = URL(string: page), page != there { NSWorkspace.shared.open(page) }
+    }
+    func opens(scheme: String) -> Bool {
+        // Only the ones Umbra goes with. Others share a name, such as Loom, and would get your terminal's text.
+        guard let app = URL(string: scheme + "://").flatMap(NSWorkspace.shared.urlForApplication(toOpen:)) else { return false }
+        return Bundle(url: app)?.bundleIdentifier?.hasPrefix("com.masonkimball.") == true
+    }
+    func openNotes() { showsNotes = true }
+    var selection: String? { workspace.session.flatMap { views[$0.id]?.terminal.getSelection() } }
     func open(folder: String) { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }
     func showUpdate() { pages.show(UpdatePage.title, NSSize(width: 540, height: 400), UpdatePage()) }
     func showNews() { pages.show(NewsPage.title, NSSize(width: 540, height: 480), NewsPage()) }
@@ -172,17 +183,20 @@ final class TerminalPane: NSView, TerminalViewDelegate {
     let terminal: TerminalView
     let margin = CommandMargin()
     var refits = 0
-    private let session: Session
-    private weak var workspace: Workspace?
+    let session: Session
+    weak var workspace: Workspace?
     private var grid = (80, 25)
     private var styled = ""
 
     init(_ session: Session, _ workspace: Workspace) {
         self.session = session
         self.workspace = workspace
-        terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 100, height: 60))
+        let linked = LinkedTerminal(frame: NSRect(x: 0, y: 0, width: 100, height: 60))
+        terminal = linked
         super.init(frame: .zero)
         terminal.terminalDelegate = self
+        linked.clicked = { [weak self] in self?.openFile(at: $0) }
+        linked.isFile = { [weak session, weak workspace] in if let session { workspace?.isFile($0, of: session) == true } else { false } }
         terminal.changeScrollback(10000)
         addSubview(terminal)
         margin.pane = self
@@ -266,8 +280,30 @@ final class TerminalPane: NSView, TerminalViewDelegate {
         guard let url = URL(string: request.link), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else { return }
         // A program can show one address and link to another, so say where it really goes.
         if request.isExplicit {
-            workspace?.window?.confirm("Open this link?", String(request.link.prefix(500)), yes: "Open") { NSWorkspace.shared.open(url) }
-        } else { NSWorkspace.shared.open(url) }
+            workspace?.window?.confirm("Open this link?", String(request.link.prefix(500)), yes: "Open") { [weak workspace] in workspace?.window?.open(url.absoluteString) }
+        } else { workspace?.window?.open(url.absoluteString) }
+    }
+}
+
+/// Also opens files by their names, with ⌘ held as for web links.
+final class LinkedTerminal: TerminalView {
+    var clicked: (NSPoint) -> Void = { _ in }, isFile: (String) -> Bool = { _ in false }
+    private var pressed: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        pressed = event.modifierFlags.contains(.command) && event.clickCount == 1 ? event.locationInWindow : nil
+        super.mouseDown(with: event)
+    }
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        defer { pressed = nil }
+        guard let pressed, hypot(pressed.x - event.locationInWindow.x, pressed.y - event.locationInWindow.y) < 4 else { return }
+        clicked(event.locationInWindow)
+    }
+    /// The hand shows only over what a click opens.
+    override func pointerShowsHand(overLink link: String, isExplicit: Bool) -> Bool {
+        if let scheme = URL(string: link)?.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) { return super.pointerShowsHand(overLink: link, isExplicit: isExplicit) }
+        return !isExplicit && isFile(link)
     }
 }
 

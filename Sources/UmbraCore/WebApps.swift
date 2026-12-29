@@ -115,6 +115,8 @@ enum WebAnswer: Equatable, Sendable {
     public fileprivate(set) var name: String
     public private(set) var state = State.opening
     public fileprivate(set) var isSecure = false
+    /// Whether it turned out to be a web page.
+    fileprivate(set) var isPage = false
     /// Its port on this computer.
     public let local: Int
     public var page: String { "\(isSecure ? "https" : "http")://localhost:\(local)" }
@@ -281,7 +283,7 @@ enum WebAnswer: Equatable, Sendable {
             guard case .page(let title, let isSecure) = answer else {
                 return drop(tunnel, answer == .nothing ? "Nothing answers on port \(port) of \(tunnel.machine.name)." : "What's on port \(port) of \(tunnel.machine.name) isn't a web page.")
             }
-            tunnel.isSecure = isSecure
+            (tunnel.isSecure, tunnel.isPage) = (isSecure, true)
             if !title.isEmpty { tunnel.name = title }
             known.removeAll { $0.target == target && $0.port == port }
             known.insert(Known(target: target, machine: tunnel.machine.name, port: port, host: host, name: tunnel.name), at: 0)

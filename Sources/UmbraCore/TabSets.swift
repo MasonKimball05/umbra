@@ -22,6 +22,9 @@ public struct TabSet: Codable, Equatable, Identifiable, Sendable {
 
     var targets: [SSHTarget] { tabs.flatMap(\.root.all).compactMap { if case .ssh(let target, _, _) = $0.place { target } else { nil } } }
 
+    /// What its terminals run after signing in, as you set them up.
+    var commands: [String] { tabs.flatMap(\.root.all).compactMap { if case .ssh(_, _, let command) = $0.place, !command.isEmpty { command } else { nil } } }
+
     /// "3 tabs: mini, umbra, Work"
     public var words: String {
         let names = tabs.map { tab in

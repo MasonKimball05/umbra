@@ -45,6 +45,7 @@ jobs:
 
       - name: Test
         run: swift test
+        timeout-minutes: 20
 
       # A keychain of its own, deleted at the end.
       - name: Import the Developer ID certificate
@@ -117,6 +118,7 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends libvte-2.91-gtk4-dev openssh-client openssh-sftp-server
       - name: Test
         run: swift test
+        timeout-minutes: 20
       - name: Build the package
         run: scripts/build-linux.sh
       - uses: actions/upload-artifact@v4

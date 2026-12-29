@@ -122,8 +122,23 @@ static inline void umbra_call(GtkWidget *widget, const char *name) {
     gtk_accessible_reset_relation(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_RELATION_LABELLED_BY);
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1); }
 
-static inline GtkApplication *umbra_app(const char *id, gboolean alone) { return gtk_application_new(id, alone ? G_APPLICATION_NON_UNIQUE : G_APPLICATION_DEFAULT_FLAGS); }
-static inline int umbra_run(GtkApplication *a) { return g_application_run(G_APPLICATION(a), 0, NULL); }
+static inline GtkApplication *umbra_app(const char *id, gboolean alone) { return gtk_application_new(id, (alone ? G_APPLICATION_NON_UNIQUE : G_APPLICATION_DEFAULT_FLAGS) | G_APPLICATION_HANDLES_OPEN); }
+/// Links from other apps, one at a time, also when this copy of Umbra only passes them on to the one that's open.
+static void umbra_opened(GApplication *a, GFile **files, int count, const char *hint, gpointer hook) {
+    for (int i = 0; i < count; i++) { char *link = g_file_get_uri(files[i]); ((UmbraHook *)hook)->text(((UmbraHook *)hook)->data, link, 0); g_free(link); }
+}
+static inline void umbra_on_open(GtkApplication *a, UmbraText run) {
+    UmbraHook *hook = g_new0(UmbraHook, 1);
+    hook->text = run;
+    g_signal_connect(a, "open", G_CALLBACK(umbra_opened), hook);
+}
+/// Whether an app here takes links that start like this.
+static inline gboolean umbra_takes(const char *scheme) {
+    GAppInfo *app = g_app_info_get_default_for_uri_scheme(scheme);
+    if (app) g_object_unref(app);
+    return app != NULL;
+}
+static inline int umbra_run(GtkApplication *a, int count, char **words) { return g_application_run(G_APPLICATION(a), count, words); }
 static inline void umbra_quit(GtkApplication *a) { g_application_quit(G_APPLICATION(a)); }
 
 static void umbra_answered(GObject *dialog, GAsyncResult *result, gpointer hook) {
@@ -165,10 +180,20 @@ static inline void umbra_on_dark(UmbraCall call, gpointer data) {
 }
 
 /// Web addresses in the text can be opened too, not only ones a program marked as links.
-static inline void umbra_find_links(VteTerminal *t) {
+static inline void umbra_find_links(VteTerminal *t, gboolean files) {
     // Multiline, as VTE needs, and UTF-8 it has already checked.
     VteRegex *r = vte_regex_new_for_match("https?://[^\\s\"'<>`]+[^\\s\"'<>`.,;:!?)\\]}]", -1, 0x00000400u | 0x00080000u | 0x40000000u, NULL);
     if (r) { vte_terminal_match_set_cursor_name(t, vte_terminal_match_add_regex(t, r, 0), "pointer"); vte_regex_unref(r); }
+    // Files, as FileLink reads them. A click opens those that are there.
+    #define UMBRA_FILE "(?<![\\w/:.@+-])(?:\\.{0,2}/|~/)?"
+    const char *kinds[] = {
+        "File \"[^\"]+\", line \\d+",
+        UMBRA_FILE "(?:[\\w.@+-]+/)*[\\w@+-][\\w.@+-]*\\.[A-Za-z]\\w{0,7}(?::\\d+(?::\\d+)?|\\(\\d+,\\d+\\))",
+        UMBRA_FILE "(?:[\\w.@+-]+/)+[\\w@+-][\\w.@+-]*\\.[A-Za-z]\\w{0,7}(?![\\w/])" };
+    for (int i = 0; files && i < 3; i++) {
+        r = vte_regex_new_for_match(kinds[i], -1, 0x00000400u | 0x00080000u | 0x40000000u, NULL);
+        if (r) { vte_terminal_match_set_cursor_name(t, vte_terminal_match_add_regex(t, r, 0), "pointer"); vte_regex_unref(r); }
+    }
     vte_terminal_set_allow_hyperlink(t, TRUE);
 }
 static inline gboolean umbra_search(VteTerminal *t, const char *text) {
