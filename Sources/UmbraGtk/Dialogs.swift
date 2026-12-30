@@ -58,6 +58,41 @@ import UmbraCore
     }
 }
 
+/// A menu of choices, with its name before it.
+@MainActor func choice(_ title: String, _ names: [String], _ chosen: Int, _ pick: @escaping @MainActor (Int) -> Void) -> Widget {
+    var words: [UnsafePointer<CChar>?] = names.map { UnsafePointer(strdup($0)) } + [nil]
+    let menu = gtk_drop_down_new_from_strings(&words)!
+    for word in words { free(UnsafeMutablePointer(mutating: word)) }
+    gtk_drop_down_set_selected(the(menu), guint(max(0, chosen)))
+    on(menu, "notify::selected") { pick(Int(gtk_drop_down_get_selected(the(menu)))) }
+    return row(10, grows(label(title)), menu)
+}
+
+/// One of the three layouts, as a small picture of it.
+@MainActor func layoutTile(_ layout: Layout, _ workspace: Workspace) -> Widget {
+    func bar(_ width: Int) -> Widget { let one = styled(row(), "bar", "words"); gtk_widget_set_size_request(one, gint(width), 3); gtk_widget_set_halign(one, GTK_ALIGN_START); return one }
+    let page = grows(styled(row(), "inner"), down: true)
+    let lines = column(6, bar(26), bar(32), bar(22))
+    gtk_widget_set_margin_top(lines, 10)
+    let picture: Widget
+    switch layout {
+    case .umbra: picture = row(6, lines, column(5, row(4, bar(24), bar(20)), page))
+    case .eclipse:
+        let squares = row(3)
+        for _ in 0..<3 { let one = styled(row(), "square"); gtk_widget_set_size_request(one, 10, 10); add(one, to: squares) }
+        picture = row(6, column(2, squares, lines), page)
+    case .hop:
+        let island = styled(row(), "little-island")
+        gtk_widget_set_size_request(island, 56, 12)
+        gtk_widget_set_halign(island, GTK_ALIGN_CENTER)
+        picture = column(5, island, page)
+    }
+    _ = styled(picture, "mini", "layout-\(layout.rawValue)")
+    gtk_widget_set_size_request(picture, -1, 76)
+    func middle(_ words: Widget) -> Widget { gtk_label_set_xalign(the(words), 0.5); return words }
+    return pressable(column(5, picture, middle(label(layout.name)), middle(label(layout.words, "muted", "detail"))), "flat", "tile") { workspace.settings.use(layout) }
+}
+
 @MainActor final class SettingsWindow {
     private let window = gtk_window_new()!
     private unowned let owner: AppWindow
@@ -66,9 +101,9 @@ import UmbraCore
     private var themeButtons: [(Theme, Widget)] = [], layoutButtons: [(Layout, Widget)] = [], iconButtons: [(AppIcon, Widget)] = []
 
     /// Beside the app, wherever it's installed.
-    private static var connect: String {
+    static var connect: String {
         let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
-        return "claude mcp add --scope user umbra -- '\(URL(fileURLWithPath: me).deletingLastPathComponent().appendingPathComponent("umbra-mcp").path)'"
+        return Umbra.connect(URL(fileURLWithPath: me).deletingLastPathComponent())
     }
 
     init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
@@ -88,14 +123,6 @@ import UmbraCore
             gtk_stack_add_named(the(stack), scrolls(all), page.rawValue)
         }
 
-        func choice(_ title: String, _ names: [String], _ chosen: Int, _ pick: @escaping @MainActor (Int) -> Void) -> Widget {
-            var words: [UnsafePointer<CChar>?] = names.map { UnsafePointer(strdup($0)) } + [nil]
-            let menu = gtk_drop_down_new_from_strings(&words)!
-            for word in words { free(UnsafeMutablePointer(mutating: word)) }
-            gtk_drop_down_set_selected(the(menu), guint(max(0, chosen)))
-            on(menu, "notify::selected") { pick(Int(gtk_drop_down_get_selected(the(menu)))) }
-            return row(10, grows(label(title)), menu)
-        }
         func themes(_ title: String, dark: Bool) {
             add(label(title, "muted"), to: all)
             let grid = gtk_grid_new()!
@@ -132,27 +159,7 @@ import UmbraCore
         let layouts = row(10)
         gtk_box_set_homogeneous(the(layouts), 1)
         for layout in Layout.allCases {
-            func bar(_ width: Int) -> Widget { let one = styled(row(), "bar", "words"); gtk_widget_set_size_request(one, gint(width), 3); gtk_widget_set_halign(one, GTK_ALIGN_START); return one }
-            let page = grows(styled(row(), "inner"), down: true)
-            let lines = column(6, bar(26), bar(32), bar(22))
-            gtk_widget_set_margin_top(lines, 10)
-            let picture: Widget
-            switch layout {
-            case .umbra: picture = row(6, lines, column(5, row(4, bar(24), bar(20)), page))
-            case .eclipse:
-                let squares = row(3)
-                for _ in 0..<3 { let one = styled(row(), "square"); gtk_widget_set_size_request(one, 10, 10); add(one, to: squares) }
-                picture = row(6, column(2, squares, lines), page)
-            case .hop:
-                let island = styled(row(), "little-island")
-                gtk_widget_set_size_request(island, 56, 12)
-                gtk_widget_set_halign(island, GTK_ALIGN_CENTER)
-                picture = column(5, island, page)
-            }
-            _ = styled(picture, "mini", "layout-\(layout.rawValue)")
-            gtk_widget_set_size_request(picture, -1, 76)
-            func middle(_ words: Widget) -> Widget { gtk_label_set_xalign(the(words), 0.5); return words }
-            let tile = pressable(column(5, picture, middle(label(layout.name)), middle(label(layout.words, "muted", "detail"))), "flat", "tile") { workspace.settings.use(layout) }
+            let tile = layoutTile(layout, workspace)
             add(tile, to: layouts)
             layoutButtons.append((layout, tile))
         }
@@ -250,6 +257,7 @@ import UmbraCore
         add(label("Umbra also keeps a copy before each new version. Restore opens those.", "muted", "detail", wraps: true), to: all)
         add(label("Help", "title"), to: all)
         line("Something wrong, or an idea?", ("Show Logs", { workspace.showLogs() }), ("Send Feedback…", { [unowned owner] in owner.showFeedback(crashed: false) }))
+        line("The screens a new Umbra starts with", ("Set Up Umbra…", { [unowned owner] in owner.showSetup() }))
         line("What each version brought", ("What's New…", { [unowned owner] in owner.showNews() }))
         let side = pads(column(2), 8, 10)
         for page in SettingsPage.allCases {

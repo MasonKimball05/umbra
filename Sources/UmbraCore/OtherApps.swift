@@ -14,7 +14,7 @@ enum UmbraLink: Equatable, Sendable {
     case suggest(text: String, from: String, folder: String)
     case dropDown
 
-    static let scheme = "umbra"
+    static let scheme = Umbra.isDev ? "umbra-dev" : "umbra"
 
     init?(_ text: String) {
         guard text.count < 5000, let parts = URLComponents(string: text), parts.scheme?.lowercased() == Self.scheme else { return nil }

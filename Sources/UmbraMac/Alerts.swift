@@ -28,6 +28,17 @@ import UmbraCore
         center.requestAuthorization(options: [.alert, .sound]) { @Sendable isAllowed, _ in if isAllowed { UNUserNotificationCenter.current().add(request) } }
     }
 
+    /// nil when you haven't been asked yet.
+    func permission(asks: Bool, then: @escaping @MainActor @Sendable (Bool?) -> Void) {
+        guard let center else { return }
+        center.getNotificationSettings { @Sendable now in
+            let state = now.authorizationStatus
+            if state != .notDetermined { return Main.run { then(state != .denied) } }
+            guard asks else { return Main.run { then(nil) } }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { @Sendable isAllowed, _ in Main.run { then(isAllowed) } }
+        }
+    }
+
     func forget(_ session: String) { center?.removeDeliveredNotifications(withIdentifiers: [session]) }
 
     /// Also while Umbra is in front, on another tab.

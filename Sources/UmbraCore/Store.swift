@@ -8,7 +8,7 @@ public enum Folder {
         let environment = ProcessInfo.processInfo.environment
         if let path = environment["UMBRA_HOME"], path.hasPrefix("/") { return URL(fileURLWithPath: path) }
         #if os(macOS)
-        return URL(fileURLWithPath: home + "/Library/Application Support/Umbra")
+        return URL(fileURLWithPath: home + "/Library/Application Support/\(Umbra.name)")
         #else
         let config = environment["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? home + "/.config"
         return URL(fileURLWithPath: config + "/umbra")

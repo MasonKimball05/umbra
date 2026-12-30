@@ -38,7 +38,7 @@ import UmbraCore
     /// Where Settings is, or was last.
     var settingsPage = SettingsPage.appearance
     private let updateBar: UpdateStatus
-    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, dropDown: DropDown?
+    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, setupPage: SetupPage?, dropDown: DropDown?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
 
@@ -308,6 +308,7 @@ import UmbraCore
         runsPage?.draw()
         overviewPage?.draw()
         historyPage?.draw()
+        setupPage?.draw()
         let focus = workspace.session?.id ?? workspace.document.map { "\($0.path) \($0.place.name)" } ?? ""
         if finder != nil, findsInFile != (editor != nil) { hideFind() }
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
@@ -921,6 +922,7 @@ import UmbraCore
     var selection: String? { workspace.session.flatMap { panes[$0.id]?.selection } }
     func open(folder: String) { umbra_open_folder(the(window), folder) }
     func showUpdate() { if updatePage == nil { updatePage = UpdatePage(self) { [weak self] in self?.updatePage = nil } }; updatePage?.present() }
+    func showSetup() { if setupPage == nil { setupPage = SetupPage(self) { [weak self] in self?.setupPage = nil } }; setupPage?.present() }
     func showNews() { if newsPage == nil { newsPage = NewsPage(self) { [weak self] in self?.newsPage = nil } }; newsPage?.present() }
     func showFeedback(crashed: Bool) {
         // About a crash, one that says so.
@@ -997,7 +999,7 @@ import UmbraCore
         guard !isGone else { return }
         isGone = true
         workspace.window = nil
-        for page in [updatePage, newsPage, feedbackPage, webPage, runsPage, overviewPage, historyPage] as [Page?] { page?.close() }
+        for page in [updatePage, newsPage, feedbackPage, webPage, runsPage, overviewPage, historyPage, setupPage] as [Page?] { page?.close() }
         // Or it would keep the app open without its window.
         if let dropDown { dropDown.letGo(); gtk_window_destroy(the(dropDown.window)) }
         dropDown = nil

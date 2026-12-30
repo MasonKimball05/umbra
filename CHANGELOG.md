@@ -2,6 +2,12 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+## 0.9.0
+
+- A new Umbra opens with setup screens: how it looks, your other devices, what it does for you, and other apps and AI.
+- You can skip any of it, and open the screens again with Set Up Umbra in Settings, under Backup and Help.
+- On a Mac, Umbra offers to move itself to Applications when you open it from somewhere else, such as Downloads.
+
 ## 0.8.0
 
 - All Terminals lists every terminal in one place: what it's doing, its device and folder, and its Git branch.

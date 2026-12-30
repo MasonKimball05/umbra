@@ -20,7 +20,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Loom, and open things in Umbra from any of them.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.8.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+Umbra is new: this is version 0.9.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -178,6 +178,12 @@ Umbra keeps its errors and crashes in a `logs` folder beside your settings, neve
 **Back Up Settings** saves your settings, hosts, snippets and workspaces to a file. Umbra also keeps a copy in its `backups` folder before each new version and before you restore one.
 
 ## Building
+
+### Trying things out
+
+On a Mac, `scripts/build-dev.sh` builds **Umbra Dev**, puts it in Applications and opens it. It runs beside your real Umbra, with its own name, icon, settings and `umbra-dev://` links, and doesn't update itself. With `--fresh` it starts as new, with the setup screens; its old settings go to the Trash. macOS may ask about folders and alerts again after each build.
+
+### The real one
 
 Mac (macOS 26 or newer): `scripts/build-mac.sh` makes `dist/Umbra.app`. It's signed for this Mac only.
 

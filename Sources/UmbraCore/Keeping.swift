@@ -43,6 +43,8 @@ public struct News: Equatable, Sendable, Identifiable {
 /// Which versions have run here. Before a new one first touches your settings, a copy of them is put by.
 struct Versions: Codable, Equatable {
     var last = ""
+    /// A new Umbra's setup screens are still to come.
+    var wantsSetup: Bool?
 
     /// Umbra 0.4.0 and older didn't note theirs.
     static let unknown = "0.4.0"
@@ -54,8 +56,16 @@ struct Versions: Codable, Equatable {
         guard known?.last != now else { return nil }
         let isUsed = Backup.names.contains { FileManager.default.fileExists(atPath: Folder.data.appendingPathComponent($0 + ".json").path) }
         if isUsed { do { try Backup.putBy("before \(now)") } catch { Log.add("Umbra couldn't keep a copy of your settings", error) } }
-        do { try store.save(Versions(last: now)) } catch { Log.add("Umbra couldn't note its version", error) }
+        let isNew = known == nil && !isUsed
+        do { try store.save(Versions(last: now, wantsSetup: isNew || known?.wantsSetup == true ? true : nil)) } catch { Log.add("Umbra couldn't note its version", error) }
         return known?.last ?? (isUsed ? unknown : nil)
+    }
+
+    static var wantsSetup: Bool { store.load()?.wantsSetup == true }
+    static func finishSetup() {
+        guard var now = store.load(), now.wantsSetup != nil else { return }
+        now.wantsSetup = nil
+        do { try store.save(now) } catch { Log.add("Umbra couldn't note that setup is done", error) }
     }
 }
 

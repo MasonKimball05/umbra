@@ -17,7 +17,7 @@ import UmbraCore
         model.bring = { [weak self] in self?.window.deminiaturize(nil); self?.window.makeKeyAndOrderFront(nil); NSApp.activate() }
         model.close = { [weak self] in self?.hasAgreed = true; self?.window.close() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.title = "Umbra"
+        window.title = Umbra.name
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
@@ -58,7 +58,7 @@ import UmbraCore
     private func mayQuit() -> Bool {
         guard !hasAgreed, let leaving = workspace.leaving else { return true }
         let alert = NSAlert()
-        alert.messageText = "Quit Umbra?"
+        alert.messageText = "Quit \(Umbra.name)?"
         alert.informativeText = leaving
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
@@ -86,13 +86,13 @@ import UmbraCore
         }
         let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!), right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
         add("Umbra", [
-            item("About Umbra", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("About \(Umbra.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             item("Check for Updates…", #selector(checkForUpdates)), .separator(),
             item("Settings…", #selector(showSettings), ","), .separator(),
-            item("Hide Umbra", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide \(Umbra.name)", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(),
-            item("Quit Umbra", #selector(NSApplication.terminate(_:)), "q"),
+            item("Quit \(Umbra.name)", #selector(NSApplication.terminate(_:)), "q"),
         ])
         add("Shell", [
             item("New Tab", #selector(newTab), "t"),
@@ -141,6 +141,7 @@ import UmbraCore
             item("Next Split", #selector(nextSplit), right, [.command, .option]), item("Previous Split", #selector(previousSplit), left, [.command, .option]), .separator(),
         ] + (1...9).map { item($0 == 9 ? "Last Tab" : "Tab \($0)", #selector(goToTab), String($0), tag: $0) })
         add("Help", [
+            item("Set Up Umbra…", #selector(showSetup)),
             item("What's New", #selector(showNews)), .separator(),
             item("Send Feedback…", #selector(sendFeedback)),
             item("Show Logs", #selector(showLogs)), .separator(),
@@ -182,6 +183,7 @@ import UmbraCore
     @objc func openGitHub() { model.open("https://github.com/MasonKimball05/umbra") }
     @objc func newTab() { workspace.newTab(); if model.isDropDownInFront { model.comeForward() } else { model.focusTerminal() } }
     @objc func reopenTab() { workspace.reopenTab(); model.comeForward() }
+    @objc func showSetup() { model.showSetup() }
     @objc func showOverview() { model.showOverview() }
     @objc func showHistory() { model.showHistory() }
     @objc func goToNext() { workspace.goToNext() }

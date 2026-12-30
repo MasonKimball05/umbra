@@ -26,7 +26,7 @@ private struct Sheet<Content: View>: View {
     }
 }
 
-private struct Field: View {
+struct Field: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var isFocused: Bool
     let title: String
@@ -95,7 +95,7 @@ struct SettingsView: View {
 
     private var settings: Binding<Preferences> { Binding { model.workspace.settings } set: { model.workspace.settings = $0 } }
     private static let fonts = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.filter { !$0.hasPrefix(".") }.compactMap { NSFont(name: $0, size: 12)?.familyName }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.sorted() ?? []
-    private var connect: String { "claude mcp add --scope user umbra -- '\(Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("umbra-mcp").path)'" }
+    private var connect: String { Umbra.connect(Bundle.main.executableURL!.deletingLastPathComponent()) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -140,7 +140,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var layout: some View {
         Section("Layout") {
-            HStack(spacing: 12) { ForEach(Layout.allCases, id: \.self) { layoutTile($0) } }
+            HStack(spacing: 12) { ForEach(Layout.allCases, id: \.self) { LayoutTile(layout: $0) } }
             Text("Each brings its own themes, unless you've picked others.").font(.caption).foregroundStyle(.secondary)
         }
         Section("Icon") {
@@ -227,6 +227,7 @@ struct SettingsView: View {
         }
         Section("Help") {
             labeled("Something wrong, or an idea?") { Button("Show Logs") { model.workspace.showLogs() }; Button("Send Feedback…") { model.showFeedback(crashed: false) } }
+            labeled("The screens a new Umbra starts with") { Button("Set Up Umbra…") { model.showSetup() } }
             labeled("What each version brought") { Button("What's New…") { model.showNews() } }
         }
     }
@@ -257,26 +258,6 @@ struct SettingsView: View {
         }.buttonStyle(.plain).accessibilityLabel(icon.name).accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
-    private func layoutTile(_ layout: Layout) -> some View {
-        let isChosen = model.workspace.settings.layout == layout, theme = model.workspace.settings.preview(layout, isDark: model.theme.isDark)
-        let page = RoundedRectangle(cornerRadius: layout == .hop ? 7 : 4).fill(theme.background.color)
-        func lines(_ widths: [CGFloat]) -> some View { VStack(alignment: .leading, spacing: 5) { ForEach(widths, id: \.self) { Capsule().fill(theme.text.color.opacity(0.45)).frame(width: $0, height: 3) } } }
-        return Button { model.workspace.settings.use(layout) } label: {
-            VStack(spacing: 5) {
-                Group {
-                    switch layout {
-                    case .umbra: HStack(alignment: .top, spacing: 6) { lines([22, 28, 18]).padding(.top, 14); VStack(spacing: 5) { HStack(spacing: 4) { Capsule().fill(theme.text.color.opacity(0.45)).frame(width: 24, height: 5); Capsule().fill(theme.text.color.opacity(0.2)).frame(width: 24, height: 5); Spacer() }; page } }
-                    case .eclipse: HStack(alignment: .top, spacing: 6) { VStack(alignment: .leading, spacing: 6) { HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 3).fill(theme.text.color.opacity(0.2)).frame(width: 10, height: 10) } }; lines([34, 28, 31]) }.padding(.top, 10); page }
-                    case .hop: VStack(spacing: 5) { UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6).fill(.black).frame(width: 56, height: 12).padding(.top, -7); page }
-                    }
-                }.padding(7).frame(height: 78).frame(maxWidth: .infinity).background(theme.backdropFill).clipShape(RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isChosen ? SwiftUI.Color.accentColor : theme.border.color, lineWidth: isChosen ? 2.5 : 1))
-                Text(layout.name).font(.system(size: 12, weight: isChosen ? .semibold : .regular))
-                Text(layout.words).font(.system(size: 11)).foregroundStyle(.secondary)
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("\(layout.name): \(layout.words)").accessibilityAddTraits(isChosen ? .isSelected : [])
-    }
-
     private func themes(_ title: String, _ choice: Binding<String>, dark: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -301,6 +282,31 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+/// One of the three layouts, as a small picture of it.
+struct LayoutTile: View {
+    @EnvironmentObject var model: AppModel
+    let layout: Layout
+    var body: some View {
+        let isChosen = model.workspace.settings.layout == layout, theme = model.workspace.settings.preview(layout, isDark: model.theme.isDark)
+        let page = RoundedRectangle(cornerRadius: layout == .hop ? 7 : 4).fill(theme.background.color)
+        func lines(_ widths: [CGFloat]) -> some View { VStack(alignment: .leading, spacing: 5) { ForEach(widths, id: \.self) { Capsule().fill(theme.text.color.opacity(0.45)).frame(width: $0, height: 3) } } }
+        return Button { model.workspace.settings.use(layout) } label: {
+            VStack(spacing: 5) {
+                Group {
+                    switch layout {
+                    case .umbra: HStack(alignment: .top, spacing: 6) { lines([22, 28, 18]).padding(.top, 14); VStack(spacing: 5) { HStack(spacing: 4) { Capsule().fill(theme.text.color.opacity(0.45)).frame(width: 24, height: 5); Capsule().fill(theme.text.color.opacity(0.2)).frame(width: 24, height: 5); Spacer() }; page } }
+                    case .eclipse: HStack(alignment: .top, spacing: 6) { VStack(alignment: .leading, spacing: 6) { HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 3).fill(theme.text.color.opacity(0.2)).frame(width: 10, height: 10) } }; lines([34, 28, 31]) }.padding(.top, 10); page }
+                    case .hop: VStack(spacing: 5) { UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6).fill(.black).frame(width: 56, height: 12).padding(.top, -7); page }
+                    }
+                }.padding(7).frame(height: 78).frame(maxWidth: .infinity).background(theme.backdropFill).clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isChosen ? SwiftUI.Color.accentColor : theme.border.color, lineWidth: isChosen ? 2.5 : 1))
+                Text(layout.name).font(.system(size: 12, weight: isChosen ? .semibold : .regular))
+                Text(layout.words).font(.system(size: 11)).foregroundStyle(.secondary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("\(layout.name): \(layout.words)").accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

@@ -85,6 +85,15 @@ let ideas: [(id: String, name: String, draw: (CGContext) -> Void)] = [
     }),
 ]
 
+/// Earthshine with a band across it, for the copy that's for trying things out.
+func dev(_ g: CGContext, _ size: Double) {
+    g.scaleBy(x: size / 1024, y: size / 1024)
+    g.addPath(tile); g.clip(); ideas.first { $0.id == "earthshine" }!.draw(g)
+    g.setFillColor(color(0xffc37a)); g.fill(CGRect(x: 100, y: 100, width: 824, height: 176))
+    let words = NSAttributedString(string: "DEV", attributes: [.font: NSFont.systemFont(ofSize: 150, weight: .heavy), .kern: 14, .foregroundColor: NSColor(cgColor: color(0x10142c))!])
+    words.draw(at: NSPoint(x: 512 - words.size().width / 2, y: 188 - words.size().height / 2))
+}
+
 func canvas(_ w: Int, _ h: Int, _ draw: (CGContext) -> Void) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     let context = NSGraphicsContext(bitmapImageRep: rep)!
@@ -112,6 +121,9 @@ if words[1] == "sheet" {
         }
     }
     try! data.write(to: URL(fileURLWithPath: words[2]))
+} else if words[1] == "dev" {
+    let size = Int(words[3])!
+    try! canvas(size, size) { dev($0, Double(size)) }.write(to: URL(fileURLWithPath: words[2]))
 } else {
     let size = Int(words[3])!, index = ideas.firstIndex { $0.id == words[1] }!
     try! canvas(size, size) { draw(index, $0, 0, 0, Double(size)) }.write(to: URL(fileURLWithPath: words[2]))

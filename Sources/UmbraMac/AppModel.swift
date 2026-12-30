@@ -139,6 +139,15 @@ typealias Layout = UmbraCore.Layout
     var selection: String? { workspace.session.flatMap { views[$0.id]?.terminal.getSelection() } }
     func open(folder: String) { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }
     func showUpdate() { pages.show(UpdatePage.title, NSSize(width: 540, height: 400), UpdatePage()) }
+    func showSetup() { pages.show(SetupPage.title, NSSize(width: 740, height: 560), SetupPage()) }
+    func alertPermission(asks: Bool, then: @escaping @MainActor @Sendable (Bool?) -> Void) { alerts.permission(asks: asks, then: then) }
+    /// What's wrong, if it can't. Otherwise Umbra quits, and opens again from there.
+    func moveToApplications() -> String? {
+        do { try Mover.move { place in NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.standardizedFileURL == place.standardizedFileURL } } } catch { return error.localizedDescription }
+        // Asks first if something's still running. It moves over whenever you do quit.
+        Main.run { NSApp.terminate(nil) }
+        return nil
+    }
     func showNews() { pages.show(NewsPage.title, NSSize(width: 540, height: 480), NewsPage()) }
     func showFeedback(crashed: Bool) { pages.show(crashed ? FeedbackPage.afterCrash : FeedbackPage.title, NSSize(width: 560, height: 430), FeedbackPage(hasCrashed: crashed, details: workspace.details)) }
 
@@ -199,7 +208,7 @@ typealias Layout = UmbraCore.Layout
     func show(_ alert: NSAlert, _ then: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
         // Over the window you're in, or it could be hidden behind it.
         let history = NSApp.keyWindow.flatMap { $0.title == HistoryPage.title ? $0 : nil }
-        guard let window = history ?? NSApp.windows.first(where: { $0.title == "Umbra" && $0.isVisible }) else { return then(alert.runModal()) }
+        guard let window = history ?? NSApp.windows.first(where: { $0.title == Umbra.name && $0.isVisible }) else { return then(alert.runModal()) }
         alert.beginSheetModal(for: window) { answer in MainActor.assumeIsolated { then(answer) } }
     }
 }

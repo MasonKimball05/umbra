@@ -74,6 +74,7 @@ public indirect enum Split: Equatable, Sendable {
     func open(folder: String)
     func showUpdate()
     func showNews()
+    func showSetup()
     func showFeedback(crashed: Bool)
     func showWebApps()
     func showRuns()
@@ -182,7 +183,7 @@ public indirect enum Split: Equatable, Sendable {
             window?.choose("Umbra couldn't read your \(damaged.joined(separator: " or "))", "The file was damaged, so Umbra started without it. It's still in Umbra's folder, and a backup may have what you're missing.", ["Restore from Backup…", "Not Now"]) { [weak self] in if $0 == 0 { self?.restoreBackup() } }
         } else if Crash.isRecent {
             window?.choose("Umbra quit unexpectedly last time", settings.restoresTabs ? "Your tabs are back, most with new shells. A report helps to fix it. You see all of it first." : "A report helps to fix it. You see all of it first.", ["Write a Report…", "Not Now"]) { [weak self] in if $0 == 0 { self?.window?.showFeedback(crashed: true) } }
-        } else if !news.isEmpty { window?.showNews() }
+        } else if wantsSetup { window?.showSetup() } else if !news.isEmpty { window?.showNews() }
     }
 
     /// What's new since the Umbra you had before.
@@ -878,6 +879,7 @@ public indirect enum Split: Equatable, Sendable {
             action("Drop-Down Terminal", "One that comes over other apps", .tab) { [weak self] in self?.window?.showDropDown(true) },
             action("Settings") { [weak self] in self?.window?.showSettings(nil) },
             action("Check for Updates", "You have \(Umbra.version)") { [weak self] in self?.updater.checkAndTell() },
+            action("Set Up Umbra", "The screens a new Umbra starts with") { [weak self] in self?.window?.showSetup() },
             action("What's New", "In each version of Umbra") { [weak self] in self?.window?.showNews() },
             action("Send Feedback", "Report a problem or ask for something") { [weak self] in self?.window?.showFeedback(crashed: false) },
             action("Show Logs", "Errors and crashes, kept on this computer") { [weak self] in self?.showLogs() },

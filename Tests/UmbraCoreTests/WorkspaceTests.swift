@@ -27,6 +27,7 @@ import Testing
     func open(folder: String) { opened = folder }
     func showUpdate() { shown.append("update") }
     func showNews() { shown.append("news") }
+    func showSetup() { shown.append("setup") }
     func showWebApps() { shown.append("web apps") }
     func showRuns() { shown.append("runs") }
     var showsOverview = false, isDropDownInFront = false
@@ -613,6 +614,69 @@ extension WorkspaceTests {
         workspace.run(one)
         #expect(window.asked.isEmpty)
     }
+
+    @Test func setupComesOnceForANewUmbra() throws {
+        let file = Folder.data.appendingPathComponent("versions.json"), old = try? Data(contentsOf: file)
+        defer { if let old { try? old.write(to: file) } else { try? FileManager.default.removeItem(at: file) } }
+        func note(_ text: String) throws { try Folder.prepare(); try Data(text.utf8).write(to: file) }
+        // One that was here before, and one that was never finished, also after an update.
+        try note(#"{"last":"0.7.0"}"#)
+        #expect(Versions.arrive("0.8.0") == "0.7.0" && !Versions.wantsSetup)
+        try note(#"{"last":"0.8.0","wantsSetup":true}"#)
+        #expect(Versions.arrive("0.8.0") == nil && Versions.wantsSetup)
+        #expect(Versions.arrive("0.9.0") == "0.8.0" && Versions.wantsSetup)
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        #expect(workspace.wantsSetup)
+        workspace.finishSetup()
+        #expect(!workspace.wantsSetup && Versions.arrive() == nil && !Versions.wantsSetup)
+        workspace.actions("set up umbra").first?.run()
+        #expect(window.shown.last == "setup")
+        // One after another, each with something to say.
+        #expect(SetupStep.welcome.last == nil && SetupStep.ready.next == nil && SetupStep.allCases.allSatisfy { !$0.name.isEmpty && !$0.title.isEmpty && !$0.words.isEmpty })
+        #expect(Umbra.name == "Umbra" && UmbraLink.scheme == "umbra" && Umbra.connect(URL(fileURLWithPath: "/a b")) == "claude mcp add --scope user umbra -- '/a b/umbra-mcp'")
+    }
+
+    @Test func addsAComputerFromOneLine() throws {
+        let workspace = Workspace(), before = workspace.hosts
+        defer { for one in workspace.hosts where !before.contains(one) { workspace.delete(one) } }
+        #expect(workspace.addHost("me@setup.test:2222") == nil)
+        let one = try #require(workspace.hosts.first { $0.address == "setup.test" })
+        #expect(one.user == "me" && one.port == 2222 && one.name == "setup.test")
+        #expect(workspace.addHost(" me@setup.test:2222 ")?.contains("already") == true)
+        #expect(workspace.addHost("-oProxyCommand=x") != nil && workspace.addHost("") != nil && workspace.hosts.count == before.count + 1)
+    }
+
+    #if os(macOS)
+    @Test func movesItselfToApplications() throws {
+        let files = FileManager.default, base = URL(fileURLWithPath: NSTemporaryDirectory() + "umbra-move-\(getpid())"), folder = base.appendingPathComponent("Applications")
+        defer { try? files.removeItem(at: base) }
+        func app(_ place: URL, _ id: String, _ mark: String) throws {
+            try files.createDirectory(at: place.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            try (["CFBundleIdentifier": id, "Mark": mark] as NSDictionary).write(to: place.appendingPathComponent("Contents/Info.plist"))
+        }
+        func mark(_ place: URL) -> String? { NSDictionary(contentsOf: place.appendingPathComponent("Contents/Info.plist"))?["Mark"] as? String }
+        let here = base.appendingPathComponent("Downloads/Umbra.app"), there = folder.appendingPathComponent("Umbra.app")
+        #expect(Mover.isNeeded(here) && !Mover.isNeeded(URL(fileURLWithPath: "/Applications/Umbra.app")) && !Mover.isNeeded(URL(fileURLWithPath: "/usr/bin/x")))
+        try app(here, Mover.id, "new")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        var trashed = 0
+        func move(isOpen: Bool = false) throws { _ = try Mover.move(here, to: folder, isOpen: { _ in isOpen }) { try files.removeItem(at: $0); trashed += 1 } }
+        try move()
+        #expect(mark(there) == "new" && trashed == 0 && mark(here) == "new")
+        try files.removeItem(at: there)
+        try app(there, "com.example.other", "other")
+        #expect(throws: Problem.self) { try move() }
+        #expect(mark(there) == "other")
+        try files.removeItem(at: there)
+        try app(there, Mover.id, "old")
+        #expect(throws: Problem.self) { try move(isOpen: true) }
+        #expect(mark(there) == "old" && trashed == 0)
+        try move()
+        #expect(mark(there) == "new" && trashed == 1)
+        #expect(try files.contentsOfDirectory(atPath: folder.path) == ["Umbra.app"])
+    }
+    #endif
 
     @Test func findsPastCommands() {
         let history = CommandHistory {}

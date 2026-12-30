@@ -294,6 +294,7 @@ enum Updates {
 
     /// A little after opening, then once a day.
     func begin() {
+        guard !Umbra.isDev else { return }
         #if os(macOS)
         if let version = Updates.putBack() {
             workspace?.settings.skippedUpdate = version
@@ -358,6 +359,8 @@ enum Updates {
     }
 
     public func check(asked: Bool, then: (@MainActor @Sendable () -> Void)? = nil) {
+        // It would become the real one, with your real settings.
+        if Umbra.isDev { state = .failed(Umbra.devWords); then?(); return }
         switch state { case .checking, .downloading, .installing, .installed: then?(); return; default: if hasTab { then?(); return } }
         // One that's waiting stays, unless there's one newer still.
         let before = state
