@@ -206,10 +206,11 @@ import UmbraCore
 
     @objc func showSettings(_ sender: Any?) {
         if settingsWindow == nil {
-            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             new.title = "Umbra Settings"
             new.isReleasedWhenClosed = false
             new.contentView = NSHostingView(rootView: SettingsView().environmentObject(model))
+            new.contentMinSize = NSSize(width: 700, height: 420)
             new.center()
             settingsWindow = new
         }

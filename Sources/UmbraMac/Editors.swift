@@ -98,79 +98,133 @@ struct SettingsView: View {
     private var connect: String { "claude mcp add --scope user umbra -- '\(Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("umbra-mcp").path)'" }
 
     var body: some View {
-        Form {
-            Section("Theme") {
-                Picker("Appearance", selection: settings.appearance) { Text("Same as macOS").tag(Preferences.Appearance.system); Text("Dark").tag(Preferences.Appearance.dark); Text("Light").tag(Preferences.Appearance.light) }
-                themes("Dark theme", settings.darkTheme, dark: true)
-                themes("Light theme", settings.lightTheme, dark: false)
-            }
-            Section("Layout") {
-                HStack(spacing: 12) { ForEach(Layout.allCases, id: \.self) { layoutTile($0) } }
-                Text("Each brings its own themes, unless you've picked others.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Icon") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 8) { ForEach(AppIcon.allCases, id: \.self) { iconTile($0) } }
-            }
-            Section("Text") {
-                Picker("Font", selection: settings.fontName) { Text("SF Mono").tag(""); ForEach(Self.fonts, id: \.self) { Text($0).tag($0) } }
-                Stepper("Size: \(Int(model.workspace.settings.fontSize))", value: settings.fontSize, in: 6...40)
-            }
-            Section("Tabs") { Toggle("Reopen tabs when Umbra opens", isOn: settings.restoresTabs) }
-            Section("Commands and alerts") {
-                Toggle("Tell me when a long command finishes or fails", isOn: settings.tellsWhenDone)
-                Picker("Long means more than", selection: settings.longCommand) { ForEach(Preferences.lengths, id: \.0) { Text($0.1).tag($0.0) } }
-                Toggle("Tell me when Claude or another program needs me", isOn: settings.tellsWhenNeeded)
-                Toggle("Mark each command as worked or failed", isOn: settings.marksCommands)
-                Text("Alerts come only when you're looking elsewhere. Marks start in new tabs, in zsh and bash. Over SSH, choose Shell > Set Up Command Marks once for each computer.").font(.caption).foregroundStyle(.secondary)
-            }
-            if !model.workspace.canLast.isEmpty {
-                Section("Terminals on other devices") {
-                    Text("Keep them running if the connection drops or Umbra quits:")
-                    ForEach(model.workspace.canLast) { one in
-                        Toggle(one.name, isOn: Binding(get: { model.workspace.lasts(on: one.id) }, set: { model.workspace.setLasts($0, on: one.id) }))
-                    }
-                    Text("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.").font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+            List(selection: Binding<SettingsPage?> { model.settingsPage } set: { if let page = $0 { model.settingsPage = page } }) {
+                ForEach(SettingsPage.allCases) { one in
+                    SettingsRow(page: one, isChosen: one == model.settingsPage, light: one == .updates ? model.workspace.updater.light : .none, theme: model.theme).tag(one)
                 }
-            }
-            if !model.workspace.apps.isEmpty {
-                Section("Your other apps") {
-                    if model.workspace.apps.contains(.eclipse) {
-                        Picker("Open web pages in", selection: settings.pagesInEclipse) { Text("Your usual browser").tag(false); Text("Eclipse").tag(true) }
-                        if model.workspace.settings.pagesInEclipse { TextField("Space in Eclipse", text: settings.eclipseSpace, prompt: Text("The one you're in")) }
-                    }
-                    if model.workspace.apps.contains(.hop) {
-                        Toggle("Show alerts in Hop", isOn: settings.alertsInHop)
-                        Text("Hop gets the tab's name and what happened, never the command. If Hop doesn't show one within 2 seconds, Umbra does. Hop 1.10.0 can't show them yet, so they'd all come 2 seconds late.").font(.caption).foregroundStyle(.secondary)
-                        Toggle("List snippets in Hop", isOn: settings.snippetsInHop)
-                        Text("Only their names. Hop opens one here, and you copy or run it.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text(model.workspace.appsWords).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Section("Updates") {
-                Toggle("Check for updates once a day", isOn: settings.checksForUpdates)
-                Toggle("Download updates and install them when I quit", isOn: settings.installsUpdates).disabled(!model.workspace.settings.checksForUpdates)
-                updates
-            }
-            Section("Backup and help") {
-                labeled("Your settings, hosts, snippets and workspaces in one file") { Button("Back Up…") { model.workspace.backUp() }; Button("Restore…") { model.workspace.restoreBackup() } }
-                Text("Umbra also keeps a copy before each new version. Restore opens those.").font(.caption).foregroundStyle(.secondary)
-                labeled("Something wrong, or an idea?") { Button("Show Logs") { model.workspace.showLogs() }; Button("Send Feedback…") { model.showFeedback(crashed: false) } }
-                labeled("What each version brought") { Button("What's New…") { model.showNews() } }
-            }
-            Section("AI") {
-                if let problem = model.workspace.aiProblem { Text(problem).foregroundStyle(.red) }
-                Text("To let Claude Code use Umbra, run this once in a terminal:")
-                HStack { Text(connect).font(.system(size: 11, design: .monospaced)).textSelection(.enabled); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(connect, forType: .string) } }
-                Text("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.").font(.caption).foregroundStyle(.secondary)
-            }
-        }.formStyle(.grouped).frame(width: 560, height: 560)
+            }.listStyle(.sidebar).frame(width: 200)
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.settingsPage.title).font(.system(size: 17, weight: .semibold)).padding(.horizontal, 20).padding(.top, 16).accessibilityAddTraits(.isHeader)
+                // Each page from its top.
+                Form { page(model.settingsPage) }.formStyle(.grouped).id(model.settingsPage)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
-    private var updates: some View {
-        let updater = model.workspace.updater
-        return labeled(updater.words) {
-            if let title = updater.button { Button(title == "Update" ? "Update…" : title) { updater.show() } } else { Button("Check Now") { updater.check(asked: true) }.disabled(updater.state == .checking) }
+    @ViewBuilder private func page(_ page: SettingsPage) -> some View {
+        switch page {
+        case .appearance: appearance
+        case .layout: layout
+        case .terminals: terminals
+        case .alerts: alerts
+        case .apps: apps
+        case .ai: ai
+        case .updates: updates
+        case .help: help
+        }
+    }
+
+    @ViewBuilder private var appearance: some View {
+        Section("Theme") {
+            Picker("Dark or light", selection: settings.appearance) { Text("Same as macOS").tag(Preferences.Appearance.system); Text("Dark").tag(Preferences.Appearance.dark); Text("Light").tag(Preferences.Appearance.light) }
+            themes("Dark theme", settings.darkTheme, dark: true)
+            themes("Light theme", settings.lightTheme, dark: false)
+        }
+        Section("Text") {
+            Picker("Font", selection: settings.fontName) { Text("SF Mono").tag(""); ForEach(Self.fonts, id: \.self) { Text($0).tag($0) } }
+            Stepper("Size: \(Int(model.workspace.settings.fontSize))", value: settings.fontSize, in: 6...40)
+        }
+    }
+
+    @ViewBuilder private var layout: some View {
+        Section("Layout") {
+            HStack(spacing: 12) { ForEach(Layout.allCases, id: \.self) { layoutTile($0) } }
+            Text("Each brings its own themes, unless you've picked others.").font(.caption).foregroundStyle(.secondary)
+        }
+        Section("Icon") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 8) { ForEach(AppIcon.allCases, id: \.self) { iconTile($0) } }
+        }
+    }
+
+    @ViewBuilder private var terminals: some View {
+        Section("Tabs") { Toggle("Reopen tabs when Umbra opens", isOn: settings.restoresTabs) }
+        Section("Commands") {
+            Toggle("Mark each command as worked or failed", isOn: settings.marksCommands)
+            Text("Marks start in new tabs, in zsh and bash. Over SSH, choose Shell > Set Up Command Marks once for each computer.").font(.caption).foregroundStyle(.secondary)
+        }
+        if !model.workspace.canLast.isEmpty {
+            Section("Terminals on other devices") {
+                Text("Keep them running if the connection drops or Umbra quits:")
+                ForEach(model.workspace.canLast) { one in
+                    Toggle(one.name, isOn: Binding(get: { model.workspace.lasts(on: one.id) }, set: { model.workspace.setLasts($0, on: one.id) }))
+                }
+                Text("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var alerts: some View {
+        Section {
+            Toggle("Tell me when a long command finishes or fails", isOn: settings.tellsWhenDone)
+            Picker("Long means more than", selection: settings.longCommand) { ForEach(Preferences.lengths, id: \.0) { Text($0.1).tag($0.0) } }
+            Toggle("Tell me when Claude or another program needs me", isOn: settings.tellsWhenNeeded)
+            Text("Alerts come only when you're looking elsewhere.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var apps: some View {
+        if !model.workspace.apps.isEmpty {
+            Section {
+                if model.workspace.apps.contains(.eclipse) {
+                    Picker("Open web pages in", selection: settings.pagesInEclipse) { Text("Your usual browser").tag(false); Text("Eclipse").tag(true) }
+                    if model.workspace.settings.pagesInEclipse { TextField("Space in Eclipse", text: settings.eclipseSpace, prompt: Text("The one you're in")) }
+                }
+                if model.workspace.apps.contains(.hop) {
+                    Toggle("Show alerts in Hop", isOn: settings.alertsInHop)
+                    Text("Hop gets the tab's name and what happened, never the command. If Hop doesn't show one within 2 seconds, Umbra does. Hop 1.10.0 can't show them yet, so they'd all come 2 seconds late.").font(.caption).foregroundStyle(.secondary)
+                    Toggle("List snippets in Hop", isOn: settings.snippetsInHop)
+                    Text("Only their names. Hop opens one here, and you copy or run it.").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(model.workspace.appsWords).font(.caption).foregroundStyle(.secondary)
+            }
+        } else { Text("Umbra works with Hop, Eclipse and Loom. None of them is on this computer.").foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder private var ai: some View {
+        Section {
+            if let problem = model.workspace.aiProblem { Text(problem).foregroundStyle(.red) }
+            Text("To let Claude Code use Umbra, run this once in a terminal:")
+            HStack { Text(connect).font(.system(size: 11, design: .monospaced)).textSelection(.enabled); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(connect, forType: .string) } }
+            Text("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var updates: some View {
+        Section { UpdateStatus(); updateButtons }
+        Section("Automatic") {
+            Toggle("Check for updates once a day", isOn: settings.checksForUpdates)
+            Toggle("Download updates and install them when I quit", isOn: settings.installsUpdates).disabled(!model.workspace.settings.checksForUpdates)
+        }
+    }
+
+    @ViewBuilder private var help: some View {
+        Section("Backup") {
+            labeled("Your settings, hosts, snippets and workspaces in one file") { Button("Back Up…") { model.workspace.backUp() }; Button("Restore…") { model.workspace.restoreBackup() } }
+            Text("Umbra also keeps a copy before each new version. Restore opens those.").font(.caption).foregroundStyle(.secondary)
+        }
+        Section("Help") {
+            labeled("Something wrong, or an idea?") { Button("Show Logs") { model.workspace.showLogs() }; Button("Send Feedback…") { model.showFeedback(crashed: false) } }
+            labeled("What each version brought") { Button("What's New…") { model.showNews() } }
+        }
+    }
+
+    private var updateButtons: some View {
+        HStack {
+            Spacer()
+            ForEach(model.workspace.updater.actions, id: \.title) { one in Button(one.title, action: one.run) }
+            if model.workspace.updater.hasBar, !model.workspace.updater.hasTab { Button("Details") { model.workspace.updater.show() } }
         }
     }
 
@@ -235,6 +289,34 @@ struct SettingsView: View {
                     }.buttonStyle(.plain).accessibilityLabel(theme.name).accessibilityAddTraits(choice.wrappedValue == theme.name ? .isSelected : [])
                 }
             }
+        }
+    }
+}
+
+/// Its own view, so it's drawn again when it's chosen or left.
+private struct SettingsRow: View {
+    let page: SettingsPage, isChosen: Bool, light: UpdateLight, theme: Theme
+    var body: some View {
+        HStack {
+            Image(systemName: page.icon).frame(width: 20).foregroundStyle(.secondary)
+            Text(page.title).font(.system(size: 13, weight: isChosen ? .semibold : .regular))
+            Spacer(minLength: 0)
+            if light != .none, light != .good { UpdateMark(light: light, theme: theme) }
+        }
+    }
+}
+
+private extension SettingsPage {
+    var icon: String {
+        switch self {
+        case .appearance: "paintpalette"
+        case .layout: "macwindow"
+        case .terminals: "terminal"
+        case .alerts: "bell"
+        case .apps: "square.grid.2x2"
+        case .ai: "sparkles"
+        case .updates: "arrow.down.circle"
+        case .help: "lifepreserver"
         }
     }
 }

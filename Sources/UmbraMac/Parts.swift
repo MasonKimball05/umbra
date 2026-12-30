@@ -136,11 +136,11 @@ struct UpdateButton: View {
     var fills = false, showsWords = true
     var body: some View {
         let updater = model.workspace.updater, theme = model.theme
-        if let title = updater.button {
+        if let title = updater.topButton {
             Button { updater.show() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.down.circle.fill").font(.system(size: 12.5))
-                    if showsWords { Text(title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).fixedSize() }
+                    if showsWords { Text(title).font(.system(size: 12.5, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize() }
                 }.foregroundStyle(theme.onAccent.color).padding(.horizontal, showsWords ? 10 : 7).frame(maxWidth: fills ? .infinity : nil).frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.accent.color)).contentShape(Rectangle())
             }.buttonStyle(.plain).help(updater.words).accessibilityLabel(title)
@@ -153,7 +153,7 @@ struct SideFoot: View {
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(model.theme.text.color.opacity(0.12)).frame(height: 1).padding(.horizontal, 8).padding(.bottom, 6)
-            if model.workspace.updater.button != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
+            if model.workspace.updater.topButton != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
             Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help("Browse files (⇧⌘E)")
             Button { model.workspace.showWebApps() } label: { SideLabel(icon: "globe", title: "Web Apps") }.buttonStyle(.plain).help("Open what runs on your other devices in your browser (⇧⌘B)")
             ThemeMenu { SideLabel(icon: "paintpalette", title: "Theme") }
@@ -171,7 +171,7 @@ struct ThemeMenu<Words: View>: View {
             Section("Dark") { ForEach(Theme.all.filter(\.isDark)) { pick($0) } }
             Section("Light") { ForEach(Theme.all.filter { !$0.isDark }) { pick($0) } }
             Divider()
-            Button("Layout and Icon…") { model.showSettings() }
+            Button("Layout and Icon…") { model.showSettings(.layout) }
         } label: { label() }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Change the colors").accessibilityLabel("Theme")
     }
     private func pick(_ theme: Theme) -> some View { Toggle(theme.name, isOn: Binding { model.theme.name == theme.name } set: { _ in model.workspace.use(theme) }) }

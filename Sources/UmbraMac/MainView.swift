@@ -11,25 +11,28 @@ struct MainView: View {
             // Narrow windows keep the terminal usable: the sidebar gives way to the notes.
             let hasRoom = room.size.width - CGFloat(layout.sidebar) - (shared == nil ? 0 : CGFloat(Look.notes)) >= CGFloat(Look.leastTerminal)
             let showsSidebar = workspace.settings.showsSidebar && hasRoom
-            switch layout {
-            case .umbra:
-                HStack(spacing: 0) {
-                    if showsSidebar { Sidebar().frame(width: CGFloat(layout.sidebar)) }
-                    VStack(spacing: 0) {
-                        TabStrip(clearsButtons: !showsSidebar, canShowSidebar: hasRoom)
-                        content(shared).padding([.trailing, .bottom], gap).padding(.leading, showsSidebar ? 0 : gap)
+            VStack(spacing: 0) {
+                switch layout {
+                case .umbra:
+                    HStack(spacing: 0) {
+                        if showsSidebar { Sidebar().frame(width: CGFloat(layout.sidebar)) }
+                        VStack(spacing: 0) {
+                            TabStrip(clearsButtons: !showsSidebar, canShowSidebar: hasRoom)
+                            content(shared).padding([.trailing, .bottom], gap).padding(.leading, showsSidebar ? 0 : gap)
+                        }
                     }
+                case .eclipse:
+                    HStack(spacing: 0) {
+                        EclipseSide(isRail: !showsSidebar, isForced: !hasRoom).frame(width: CGFloat(showsSidebar ? layout.sidebar : Look.rail))
+                        content(shared).padding([.top, .trailing, .bottom], gap)
+                    }
+                case .hop:
+                    VStack(spacing: 0) {
+                        HopBar(showsWords: model.isWordy(room.size.width)).frame(height: 50)
+                        content(shared).padding([.horizontal, .bottom], gap + 2)
+                    }.overlay(alignment: .top) { Island(room: room.size) }.zIndex(1)
                 }
-            case .eclipse:
-                HStack(spacing: 0) {
-                    EclipseSide(isRail: !showsSidebar, isForced: !hasRoom).frame(width: CGFloat(showsSidebar ? layout.sidebar : Look.rail))
-                    content(shared).padding([.top, .trailing, .bottom], gap)
-                }
-            case .hop:
-                VStack(spacing: 0) {
-                    HopBar(showsWords: model.isWordy(room.size.width)).frame(height: 50)
-                    content(shared).padding([.horizontal, .bottom], gap + 2)
-                }.overlay(alignment: .top) { Island(room: room.size) }
+                if workspace.updater.showsBar { UpdateBar(width: room.size.width).padding([.horizontal, .bottom], layout == .hop ? gap + 2 : gap) }
             }
         }
         .background { if theme.layout == .umbra { theme.chrome.color } else { theme.backdropFill } }

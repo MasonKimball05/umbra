@@ -86,6 +86,8 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .device.wide { min-height: 54px; } .device.narrow { min-height: 38px; min-width: 36px; }
     .device .accent, .device .muted { margin-top: 1px; }
     .tiny { font-size: 10.5px; }
+    .strong { font-weight: 600; } .step { font-weight: 600; } .update-bar { padding: 7px 12px; }
+    .settings-side { background: \(t.chrome.css); border-right: 1px solid \(t.border.css); } button.page-row { color: \(t.text.css); } button.page-row.chosen { background: \(t.accent.css(0.18)); font-weight: 600; }
     .side-row { padding: 0 11px; min-height: 34px; color: \(t.faint.css); }
     .tab.tall { border-radius: 9px; } .tab.tall .tab-name { min-height: 34px; padding-left: 12px; }
     .side .tab { color: \(t.text.css); }

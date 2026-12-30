@@ -79,7 +79,7 @@ Each part shows only if that app is on the same computer and takes links.
 
 **Show Errors in Loom.** After a command fails, **Send To** offers this. Loom lists the files and lines the command named. Umbra sends up to 200, never the command itself, and hides known kinds of secrets first. It needs command marks.
 
-**Pages in Eclipse.** In Settings, under **Your other apps**, choose Eclipse for web pages and type the name of a Space, or leave it empty for the one you're in. If Eclipse has no Space by that name, the page doesn't open. Eclipse also sees which web apps you have open through Umbra: their names, devices and ports.
+**Pages in Eclipse.** In Settings, under **Your Other Apps**, choose Eclipse for web pages and type the name of a Space, or leave it empty for the one you're in. If Eclipse has no Space by that name, the page doesn't open. Eclipse also sees which web apps you have open through Umbra: their names, devices and ports.
 
 **Alerts and snippets in Hop.** Both are off until you turn them on in Settings, and need a Hop newer than 1.10.0. Hop gets your name for the tab, or else its folder or device, and what happened, never the command. If Hop doesn't show an alert within 2 seconds, Umbra does. For snippets it gets only the names. Hop opens one in Umbra, where you copy or run it.
 
@@ -114,7 +114,7 @@ Marks work in new tabs with zsh, or bash 4.4 and later. Umbra adds them as the s
 
 ## Terminals that keep running
 
-In Settings, under **Terminals on other devices**, choose the devices whose terminals should carry on without a connection. It counts for terminals you open after that. If the connection drops or your computer sleeps, Umbra reconnects by itself. If you quit Umbra, they're back when you open it again, as long as Umbra reopens your tabs.
+In Settings, under **Terminals**, choose the devices whose terminals should carry on without a connection. It counts for terminals you open after that. If the connection drops or your computer sleeps, Umbra reconnects by itself. If you quit Umbra, they're back when you open it again, as long as Umbra reopens your tabs.
 
 The other device needs [tmux](https://github.com/tmux/tmux) 3.2 or later. Without it you get an ordinary terminal and a line saying so. Umbra starts tmux on its own, away from any tmux you use yourself and without your tmux settings. You won't see it: scrolling, copying, alerts and command marks work as usual, though marks from before a reconnection may be gone. tmux keeps the last 10,000 lines.
 
@@ -134,6 +134,8 @@ How it's kept safe:
 ## Updates
 
 Umbra asks GitHub once a day whether there's a newer release, and says nothing about you when it does. If there is one, an **Update** button appears. It opens a window with what's new, and nothing is downloaded until you press **Update** there. You can turn the daily check off in Settings, or check at any time from there, the command palette, or the Umbra menu on the Mac.
+
+Once you press Update, a bar along the bottom of the window shows how far it is, with a mark for each step and buttons to pause, cancel or restart. **Hide** puts the bar away and the update carries on. The same is in Settings, under **Updates**.
 
 A download that drops carries on by itself, and is checked against the SHA-256 that GitHub gives.
 

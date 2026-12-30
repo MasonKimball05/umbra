@@ -25,6 +25,7 @@ import UmbraCore
     private let umbraSide: Widget, eclipseSide: Widget, rail: Widget, umbraTop: Widget, hopTop: Widget, railToggle: Widget
     /// What the hidden sidebar held, and words that go when there's no room for them.
     private let doors: Widget, doorToggle: Widget
+    private var realWidth: Int?
     private var hopWords: [Widget] = [], topWords: [Widget] = []
     private let chipScroller: Widget, hopLeft: Widget, hopRight: Widget
     /// Hop's: hanging from the top edge. Its lower part is there only while it's open.
@@ -34,6 +35,9 @@ import UmbraCore
     /// Closed: its parts no longer exist, though a shell ending or a timer may still have news for it.
     private var isGone = false
     private var settingsWindow: SettingsWindow?
+    /// Where Settings is, or was last.
+    var settingsPage = SettingsPage.appearance
+    private let updateBar: UpdateStatus
     private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
@@ -161,11 +165,13 @@ import UmbraCore
         for side in [umbraSide, eclipseSide, rail] { add(grows(side, across: false, down: true), to: sidebarHolder) }
 
         // Hop: what the island doesn't show, on either side of it.
-        let left = row(0), right = row(0, updateButton())
+        let left = row(0), right = row(0)
         for (one, box) in [
             (worded(image("network-server-symbolic"), "Devices", "Open a terminal or files on another computer") { _ in act { $0.showPalette(.places) } }, left), (filesButton(), left),
             (worded(image("insert-text-symbolic"), "Snippets", "Commands you use often") { _ in act { $0.showPalette(.snippets) } }, left),
         ] { add(one.button, to: box); hopWords.append(one.words) }
+        // On this side, which has the most room.
+        add(updateButton(), to: left)
         let actions = terminalButtons(right)
         // Splitting is in the tab's menu, by name.
         gtk_box_remove(the(right), splits.removeLast())
@@ -191,7 +197,10 @@ import UmbraCore
         for part in [middle, notesHolder] { add(part, to: body) }
         gtk_widget_set_margin_end(body, gint(Look.gap))
         gtk_widget_set_margin_bottom(body, gint(Look.gap))
-        gtk_overlay_set_child(the(overlay), row(0, styled(sidebarHolder, "side"), grows(column(0, umbraTop, styled(hopTop, "top"), grows(body, down: true)))))
+        updateBar = UpdateStatus(workspace.updater, isBar: true)
+        gtk_widget_set_visible(updateBar.widget, 0)
+        for side in [gtk_widget_set_margin_start, gtk_widget_set_margin_end, gtk_widget_set_margin_bottom] { side(updateBar.widget, gint(Look.gap)) }
+        gtk_overlay_set_child(the(overlay), column(0, grows(row(0, styled(sidebarHolder, "side"), grows(column(0, umbraTop, styled(hopTop, "top"), grows(body, down: true)))), down: true), updateBar.widget))
         gtk_overlay_add_overlay(the(overlay), island)
         shareButtons = shares
         splitButtons = splits
@@ -199,7 +208,12 @@ import UmbraCore
         updateButtons = updates
         gtk_window_set_child(the(window), styled(overlay, "frame"))
         act = { [unowned self] in $0(self) }
-        on(window, "notify::default-width") { [weak self] in if let self, !isGone { placeSides(); drawTabs() } }
+        on(window, "notify::default-width") { [weak self] in self?.resized(nil) }
+        // The default width stays as it was in a maximized or tiled window. Its surface knows, just before the window does.
+        on(window, "realize") { [weak self] in
+            guard let self, let surface = gtk_native_get_surface(the(window)) else { return }
+            on(UnsafeMutableRawPointer(surface), "notify::width") { [weak self] in Main.after(0.05) { [weak self] in if let self, !isGone { resized(Int(gtk_widget_get_width(window))) } } }
+        }
 
         umbra_on_key(window, { data, key, state in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().press(key, state) ? 1 : 0 } }, Unmanaged.passUnretained(self).toOpaque())
         g_signal_connect_close(window, self)
@@ -241,14 +255,16 @@ import UmbraCore
         when("theme", "\(theme.layout) \(theme.name) \(workspace.settings.fontName) \(workspace.settings.fontSize)") { gtk_css_provider_load_from_string(css, styles(theme, workspace.settings)) }
         // Before the tabs, which take the room that's left.
         let updater = workspace.updater
-        when("update", "\(updater.state)") {
+        when("update", "\(updater.state) \(updater.topButton ?? "")") {
             for one in updateButtons {
-                gtk_widget_set_visible(one.button, updater.button == nil ? 0 : 1)
-                gtk_label_set_text(the(one.words), updater.button ?? "")
+                gtk_widget_set_visible(one.button, updater.topButton == nil ? 0 : 1)
+                gtk_label_set_text(the(one.words), updater.topButton ?? "")
                 gtk_widget_set_tooltip_text(one.button, updater.words)
-                umbra_call(one.button, updater.button ?? "Update")
+                umbra_call(one.button, updater.topButton ?? "Update")
             }
         }
+        gtk_widget_set_visible(updateBar.widget, updater.showsBar ? 1 : 0)
+        if updater.showsBar { updateBar.draw(width: width) }
         drawMiddle()
         placeSides()
         drawTabs()
@@ -271,11 +287,19 @@ import UmbraCore
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
     }
 
+    /// The window's own width, or the one it's about to have.
     private var width: Int {
+        if let realWidth { return realWidth }
         var width: gint = 0
         gtk_window_get_default_size(the(window), &width, nil)
-        let real = gtk_widget_get_width(window)
-        return Int(real > 0 && gtk_window_is_maximized(the(window)) != 0 ? real : width)
+        return Int(width)
+    }
+    private func resized(_ real: Int?) {
+        guard !isGone, real == nil || real! > 0 && real != realWidth else { return }
+        realWidth = real
+        placeSides()
+        drawTabs()
+        if workspace.updater.showsBar { updateBar.draw(width: width) }
     }
     /// The room for tabs on the island, between the buttons beside it.
     private var islandRoom: Int { max(60, width - wide(hopLeft) - wide(hopRight) - 124) }
@@ -290,7 +314,7 @@ import UmbraCore
     /// Every theme, one press away.
     private func themeMenu() -> [MenuItem] {
         func some(_ isDark: Bool) -> [MenuItem] { Theme.all.filter { $0.isDark == isDark }.map { one in .choice(one.name, one.name == theme.name) { [unowned self] in workspace.use(one) } } }
-        return [.item("Layout and Icon…") { [unowned self] in showSettings() }, .heading("Dark")] + some(true) + [.heading("Light")] + some(false)
+        return [.item("Layout and Icon…") { [unowned self] in showSettings(.layout) }, .heading("Dark")] + some(true) + [.heading("Light")] + some(false)
     }
 
     /// Narrow windows keep the terminal usable: the sidebar gives way to the notes.
@@ -309,7 +333,7 @@ import UmbraCore
         show(hopTop, layout == .hop)
         show(doors, !shows)
         show(doorToggle, hasRoom)
-        for one in hopWords { show(one, whole >= Look.wordyBar + (workspace.updater.button == nil ? 0 : 40)) }
+        for one in hopWords { show(one, whole >= Look.wordyBar + (workspace.updater.topButton == nil ? 0 : 40)) }
         for one in topWords { show(one, whole >= 900) }
         if layout == .hop { placeIsland() }
         show(island, layout == .hop)
@@ -844,7 +868,10 @@ import UmbraCore
 
     // MARK: Asked by the workspace
 
-    func showSettings() { if settingsWindow == nil { settingsWindow = SettingsWindow(self) { [weak self] in self?.settingsWindow = nil } } else { settingsWindow?.present() } }
+    func showSettings(_ page: SettingsPage? = nil) {
+        if let page { settingsPage = page }
+        if settingsWindow == nil { settingsWindow = SettingsWindow(self) { [weak self] in self?.settingsWindow = nil } } else { settingsWindow?.show(settingsPage); settingsWindow?.present() }
+    }
     func edit(host: SavedHost?) { HostEditor.show(self, host) }
     func edit(snippet: Snippet?) { SnippetEditor.show(self, snippet) }
     func tell(_ title: String, _ words: String) { ask(window, title, words, ["OK"]) { _ in } }

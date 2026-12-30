@@ -61,8 +61,8 @@ import UmbraCore
 @MainActor final class SettingsWindow {
     private let window = gtk_window_new()!
     private unowned let owner: AppWindow
-    private let news = label("", "muted", wraps: true)
-    private var newsButton: Widget!
+    private let stack = gtk_stack_new()!, news: UpdateStatus, newsButtons = row(6)
+    private var sideButtons: [(SettingsPage, Widget)] = [], drawnActions: [String] = []
     private var themeButtons: [(Theme, Widget)] = [], layoutButtons: [(Layout, Widget)] = [], iconButtons: [(AppIcon, Widget)] = []
 
     /// Beside the app, wherever it's installed.
@@ -73,13 +73,20 @@ import UmbraCore
 
     init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
         self.owner = owner
+        news = UpdateStatus(owner.workspace.updater, isBar: false)
         let workspace = owner.workspace, now = workspace.settings
         gtk_window_set_title(the(window), "Umbra Settings")
         gtk_window_set_titlebar(the(window), gtk_header_bar_new())
         gtk_window_set_transient_for(the(window), the(owner.window))
-        gtk_window_set_default_size(the(window), 580, 640)
+        gtk_window_set_default_size(the(window), 780, 600)
         on(window, "destroy", closed)
-        let all = pads(column(12), 20)
+        // The page being filled.
+        var all = column(12)
+        func start(_ page: SettingsPage) {
+            all = pads(column(12), 20)
+            add(label(page.title, "heading-big"), to: all)
+            gtk_stack_add_named(the(stack), scrolls(all), page.rawValue)
+        }
 
         func choice(_ title: String, _ names: [String], _ chosen: Int, _ pick: @escaping @MainActor (Int) -> Void) -> Widget {
             var words: [UnsafePointer<CChar>?] = names.map { UnsafePointer(strdup($0)) } + [nil]
@@ -110,11 +117,18 @@ import UmbraCore
             add(grid, to: all)
         }
         let looks: [Preferences.Appearance] = [.system, .dark, .light]
-        add(label("Theme", "title"), to: all)
-        add(choice("Appearance", ["Same as the desktop", "Dark", "Light"], looks.firstIndex(of: now.appearance) ?? 0) { workspace.settings.appearance = looks[$0] }, to: all)
+        start(.appearance)
+        add(choice("Dark or light", ["Same as the desktop", "Dark", "Light"], looks.firstIndex(of: now.appearance) ?? 0) { workspace.settings.appearance = looks[$0] }, to: all)
         themes("Dark theme", dark: true)
         themes("Light theme", dark: false)
-        add(label("Layout", "title"), to: all)
+        add(label("Text", "title"), to: all)
+        let fonts = ["Default"] + Self.fonts(window)
+        add(choice("Font", fonts, fonts.firstIndex(of: now.fontName) ?? 0) { workspace.settings.fontName = $0 == 0 ? "" : fonts[$0] }, to: all)
+        let size = gtk_spin_button_new_with_range(6, 40, 1)!
+        gtk_spin_button_set_value(OpaquePointer(size), now.fontSize)
+        on(size, "value-changed") { workspace.settings.fontSize = gtk_spin_button_get_value(OpaquePointer(size)) }
+        add(row(10, grows(label("Size")), size), to: all)
+        start(.layout)
         let layouts = row(10)
         gtk_box_set_homogeneous(the(layouts), 1)
         for layout in Layout.allCases {
@@ -161,37 +175,29 @@ import UmbraCore
             }
             add(grid, to: all)
         }
-        add(label("Text", "title"), to: all)
-        let fonts = ["Default"] + Self.fonts(window)
-        add(choice("Font", fonts, fonts.firstIndex(of: now.fontName) ?? 0) { workspace.settings.fontName = $0 == 0 ? "" : fonts[$0] }, to: all)
-        let size = gtk_spin_button_new_with_range(6, 40, 1)!
-        gtk_spin_button_set_value(OpaquePointer(size), now.fontSize)
-        on(size, "value-changed") { workspace.settings.fontSize = gtk_spin_button_get_value(OpaquePointer(size)) }
-        add(row(10, grows(label("Size")), size), to: all)
-        let restores = gtk_check_button_new_with_label("Reopen tabs when Umbra opens")!
-        gtk_check_button_set_active(the(restores), now.restoresTabs ? 1 : 0)
-        on(restores, "toggled") { workspace.settings.restoresTabs = gtk_check_button_get_active(the(restores)) != 0 }
-        add(restores, to: all)
         func check(_ title: String, _ now: Bool, _ set: @escaping @MainActor (Bool) -> Void) {
             let box = gtk_check_button_new_with_label(title)!
             gtk_check_button_set_active(the(box), now ? 1 : 0)
             on(box, "toggled") { set(gtk_check_button_get_active(the(box)) != 0) }
             add(box, to: all)
         }
-        add(label("Commands and alerts", "title"), to: all)
-        check("Tell me when a long command finishes or fails", now.tellsWhenDone) { workspace.settings.tellsWhenDone = $0 }
-        add(choice("Long means more than", Preferences.lengths.map(\.1), Preferences.lengths.firstIndex { $0.0 == now.longCommand } ?? 1) { workspace.settings.longCommand = Preferences.lengths[$0].0 }, to: all)
-        check("Tell me when Claude or another program needs me", now.tellsWhenNeeded) { workspace.settings.tellsWhenNeeded = $0 }
+        start(.terminals)
+        check("Reopen tabs when Umbra opens", now.restoresTabs) { workspace.settings.restoresTabs = $0 }
         check("Mark each command as worked or failed", now.marksCommands) { workspace.settings.marksCommands = $0 }
-        add(label("Alerts come only when you're looking elsewhere. Marks start in new tabs, in bash and zsh. Over SSH, search for “Set Up Command Marks” once for each computer.", "muted", "detail", wraps: true), to: all)
+        add(label("Marks start in new tabs, in bash and zsh. Over SSH, search for “Set Up Command Marks” once for each computer.", "muted", "detail", wraps: true), to: all)
         if !workspace.canLast.isEmpty {
             add(label("Terminals on other devices", "title"), to: all)
             add(label("Keep them running if the connection drops or Umbra quits:", "muted"), to: all)
             for one in workspace.canLast { check(one.name, workspace.lasts(on: one.id)) { workspace.setLasts($0, on: one.id) } }
             add(label("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.", "muted", "detail", wraps: true), to: all)
         }
-        if !workspace.apps.isEmpty {
-            add(label("Your other apps", "title"), to: all)
+        start(.alerts)
+        check("Tell me when a long command finishes or fails", now.tellsWhenDone) { workspace.settings.tellsWhenDone = $0 }
+        add(choice("Long means more than", Preferences.lengths.map(\.1), Preferences.lengths.firstIndex { $0.0 == now.longCommand } ?? 1) { workspace.settings.longCommand = Preferences.lengths[$0].0 }, to: all)
+        check("Tell me when Claude or another program needs me", now.tellsWhenNeeded) { workspace.settings.tellsWhenNeeded = $0 }
+        add(label("Alerts come only when you're looking elsewhere.", "muted", "detail", wraps: true), to: all)
+        start(.apps)
+        if workspace.apps.isEmpty { add(label("Umbra works with Hop, Eclipse and Loom. None of them is on this computer.", "muted", wraps: true), to: all) } else {
             if workspace.apps.contains(.eclipse) {
                 let (spaceRow, space) = field("Space in Eclipse", now.eclipseSpace, "The one you're in")
                 on(space, "changed") { workspace.settings.eclipseSpace = text(of: space) }
@@ -212,35 +218,44 @@ import UmbraCore
             }
             add(label(workspace.appsWords, "muted", "detail", wraps: true), to: all)
         }
-        add(label("Updates", "title"), to: all)
-        let checks = gtk_check_button_new_with_label("Check for updates once a day")!
-        gtk_check_button_set_active(the(checks), now.checksForUpdates ? 1 : 0)
-        on(checks, "toggled") { workspace.settings.checksForUpdates = gtk_check_button_get_active(the(checks)) != 0 }
-        add(checks, to: all)
-        newsButton = button("Check Now", "plain", "compact") { if workspace.updater.button == nil { workspace.updater.check(asked: true) } else { workspace.updater.show() } }
-        gtk_widget_set_valign(newsButton, GTK_ALIGN_START)
-        add(row(10, grows(news), newsButton), to: all)
-        func line(_ words: String, _ buttons: (String, @MainActor () -> Void)...) {
-            let one = row(8, grows(label(words, "muted", wraps: true)))
-            for (title, run) in buttons { let button = button(title, "plain", "compact", run: run); gtk_widget_set_valign(button, GTK_ALIGN_CENTER); add(button, to: one) }
-            add(one, to: all)
-        }
-        add(label("Backup and help", "title"), to: all)
-        line("Your settings, hosts, snippets and workspaces in one file", ("Back Up…", { workspace.backUp() }), ("Restore…", { workspace.restoreBackup() }))
-        add(label("Umbra also keeps a copy before each new version. Restore opens those.", "muted", "detail", wraps: true), to: all)
-        line("Something wrong, or an idea?", ("Show Logs", { workspace.showLogs() }), ("Send Feedback…", { [unowned owner] in owner.showFeedback(crashed: false) }))
-        line("What each version brought", ("What's New…", { [unowned owner] in owner.showNews() }))
-        add(label("AI", "title"), to: all)
+        start(.ai)
         if let problem = workspace.aiProblem { add(label(problem, "bad", wraps: true), to: all) }
         add(label("To let Claude Code use Umbra, run this once in a terminal:", wraps: true), to: all)
         let copy = button("Copy", "plain", "compact") { [window] in copyText(Self.connect, from: window) }
         gtk_widget_set_valign(copy, GTK_ALIGN_START)
         add(row(8, grows(styled(label(Self.connect, "code", "detail", wraps: true, selectable: true), "command")), copy), to: all)
         add(label("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.", "muted", "detail", wraps: true), to: all)
-        gtk_window_set_child(the(window), scrolls(all))
+        start(.updates)
+        add(news.widget, to: all)
+        add(newsButtons, to: all)
+        check("Check for updates once a day", now.checksForUpdates) { workspace.settings.checksForUpdates = $0 }
+        add(label("Ubuntu asks for your password to install one, so updates can't go in by themselves.", "muted", "detail", wraps: true), to: all)
+        func line(_ words: String, _ buttons: (String, @MainActor () -> Void)...) {
+            let one = row(8, grows(label(words, "muted", wraps: true)))
+            for (title, run) in buttons { let button = button(title, "plain", "compact", run: run); gtk_widget_set_valign(button, GTK_ALIGN_CENTER); add(button, to: one) }
+            add(one, to: all)
+        }
+        start(.help)
+        add(label("Backup", "title"), to: all)
+        line("Your settings, hosts, snippets and workspaces in one file", ("Back Up…", { workspace.backUp() }), ("Restore…", { workspace.restoreBackup() }))
+        add(label("Umbra also keeps a copy before each new version. Restore opens those.", "muted", "detail", wraps: true), to: all)
+        add(label("Help", "title"), to: all)
+        line("Something wrong, or an idea?", ("Show Logs", { workspace.showLogs() }), ("Send Feedback…", { [unowned owner] in owner.showFeedback(crashed: false) }))
+        line("What each version brought", ("What's New…", { [unowned owner] in owner.showNews() }))
+        let side = pads(column(2), 8, 10)
+        for page in SettingsPage.allCases {
+            let one = pressable(row(10, gtk_image_new_from_icon_name(page.icon), grows(label(page.title))), "flat", "side-row", "page-row") { [unowned self] in show(page) }
+            gtk_widget_set_focus_on_click(one, 0)
+            add(one, to: side)
+            sideButtons.append((page, one))
+        }
+        gtk_widget_set_size_request(side, 184, -1)
+        gtk_widget_set_hexpand(stack, 1)
+        gtk_window_set_child(the(window), row(0, styled(scrolls(side), "settings-side"), stack))
         let keys = gtk_shortcut_controller_new()!
         gtk_shortcut_controller_add_shortcut(keys, gtk_shortcut_new(gtk_keyval_trigger_new(guint(GDK_KEY_Escape), GdkModifierType(rawValue: 0)), gtk_named_action_new("window.close")))
         gtk_widget_add_controller(window, keys)
+        show(owner.settingsPage)
         draw()
         present()
         // Nothing outlined until you use the keyboard.
@@ -256,14 +271,39 @@ import UmbraCore
     }
 
     func present() { gtk_window_present(the(window)) }
+    func show(_ page: SettingsPage) {
+        owner.settingsPage = page
+        gtk_stack_set_visible_child_name(the(stack), page.rawValue)
+        draw()
+    }
     func draw() {
         let now = owner.workspace.settings, updater = owner.workspace.updater
-        gtk_label_set_text(the(news), updater.words)
-        gtk_button_set_label(the(newsButton), updater.button.map { $0 == "Update" ? "Update…" : $0 } ?? "Check Now")
-        gtk_widget_set_sensitive(newsButton, updater.state == .checking ? 0 : 1)
+        news.draw()
+        let titles = updater.actions.map(\.title) + (updater.hasBar && !updater.hasTab ? ["Details"] : [])
+        if titles != drawnActions {
+            drawnActions = titles
+            empty(newsButtons)
+            for title in titles { add(button(title, "plain", "compact") { if title == "Details" { updater.show() } else { updater.actions.first { $0.title == title }?.run() } }, to: newsButtons) }
+        }
         func mark(_ tile: Widget, _ isChosen: Bool) { if isChosen { gtk_widget_add_css_class(tile, "chosen") } else { gtk_widget_remove_css_class(tile, "chosen") } }
+        for (page, one) in sideButtons { mark(one, page == owner.settingsPage) }
         for (theme, tile) in themeButtons { mark(tile, theme.name == (theme.isDark ? now.darkTheme : now.lightTheme)) }
         for (layout, tile) in layoutButtons { mark(tile, layout == now.layout) }
         for (icon, tile) in iconButtons { mark(tile, icon == now.icon) }
+    }
+}
+
+private extension SettingsPage {
+    var icon: String {
+        switch self {
+        case .appearance: "applications-graphics-symbolic"
+        case .layout: "view-grid-symbolic"
+        case .terminals: "utilities-terminal-symbolic"
+        case .alerts: "preferences-system-notifications-symbolic"
+        case .apps: "application-x-addon-symbolic"
+        case .ai: "starred-symbolic"
+        case .updates: "software-update-available-symbolic"
+        case .help: "help-browser-symbolic"
+        }
     }
 }

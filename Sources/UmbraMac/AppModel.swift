@@ -19,6 +19,8 @@ typealias Layout = UmbraCore.Layout
     /// What the island opens at.
     @Published var islandPage = Island.Page.home
     @Published var showsNotes = true
+    /// Where Settings is, or was last.
+    @Published var settingsPage = SettingsPage.appearance
     @Published var hostSheet: SavedHost?
     @Published var snippetSheet: Snippet?
     var isMinimized = false
@@ -103,7 +105,7 @@ typealias Layout = UmbraCore.Layout
 
     func openIsland(_ page: Island.Page) { islandPage = page; showsPalette = true }
     func showFind() { find(.showFindPanel) }
-    func showSettings() { openSettings() }
+    func showSettings(_ page: SettingsPage? = nil) { if let page { settingsPage = page }; openSettings() }
     func edit(host: SavedHost?) { hostSheet = host ?? SavedHost(name: "", address: "") }
     func edit(snippet: Snippet?) { snippetSheet = snippet ?? Snippet(name: "", command: "") }
     func closeWindow() { close() }
@@ -115,7 +117,7 @@ typealias Layout = UmbraCore.Layout
     /// From the start, so a press on an alert finds its way here.
     func beginAlerts() { _ = alerts }
     /// Whether the bar beside the island has room for words. An update's button needs some of it.
-    func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.button == nil ? 0 : 60) }
+    func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.topButton == nil ? 0 : 60) }
     func open(_ page: String) {
         guard let there = URL(string: workspace.address(for: page)) else { return }
         // If Eclipse has gone meanwhile, the browser still does.

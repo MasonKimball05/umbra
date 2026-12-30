@@ -5,6 +5,8 @@ public struct Progress: Equatable, Sendable {
     /// From 0 to 1. nil while that can't be told.
     public var fraction: Double?
     public var title = "", detail = ""
+    /// Only how long it still takes, once that can be told.
+    public var left = ""
     public var canPause = false, isPaused = false
 }
 
@@ -50,6 +52,7 @@ final class Download: @unchecked Sendable {
     func cancel() { lock.withLock { isCanceled = true; process.map(Self.end) } }
     func pause(_ on: Bool) { lock.withLock { isPaused = on; if on, phase == .downloading || phase == .connecting { process.map(Self.end) } } }
 
+    var isChecking: Bool { lock.withLock { phase == .checking } }
     func view(_ now: Date = Date()) -> Progress {
         lock.withLock { Self.view(phase: phase, done: done, total: total, tries: tries, of: waits.count, why: why, isPaused: isPaused, quiet: now.timeIntervalSince(heard), running: now.timeIntervalSince(began), since: seen.first.map { (now.timeIntervalSince($0.0), $0.1) }) }
     }
@@ -69,7 +72,8 @@ final class Download: @unchecked Sendable {
             guard quiet < 6 else { view.detail += ". Nothing has come in for \(Int(quiet)) seconds. If it stays quiet, Umbra connects again."; break }
             guard let (seconds, had) = since, seconds >= 1, done > had else { break }
             let rate = Double(done - had) / seconds
-            view.detail += ", \(size(Int(rate))) a second, \(left(Double(total - done) / rate))"
+            view.left = left(Double(total - done) / rate)
+            view.detail += ", \(size(Int(rate))) a second, \(view.left)"
             if running > 10, rate < 200_000 { view.detail += ". Your connection to GitHub is slow right now. You can keep working." }
         case .waiting:
             view.title = "Trying again (\(min(tries + 1, most)) of \(most))…"

@@ -7,7 +7,7 @@ import Testing
     var asked: [String] = [], says = true, closed = false
     func workspaceChanged() {}
     func showFind() {}
-    func showSettings() {}
+    func showSettings(_ page: SettingsPage?) { shown.append("settings \(page?.rawValue ?? "")") }
     func edit(host: SavedHost?) {}
     func edit(snippet: Snippet?) {}
     func tell(_ title: String, _ words: String) { told.append(title) }
@@ -262,6 +262,58 @@ import Testing
         #expect(updater.button == nil)
         updater.heard(.success(new), asked: true)
         #expect(updater.button == "Update")
+    }
+
+    @Test func anUpdateSaysWhereItIs() async throws {
+        let workspace = Workspace(), window = FakeWindow(), updater = workspace.updater
+        workspace.window = window
+        defer { workspace.end() }
+        workspace.newTab()
+        let new = Release(version: "9.1.0", changes: ["Faster"], file: URL(string: Updates.place)!, name: "x", digest: "")
+        #expect(updater.steps.isEmpty && !updater.showsBar && updater.light == .none && updater.actions.map(\.title) == ["Check Now"])
+        updater.heard(.success(nil), asked: true)
+        #expect(updater.light == .good && updater.detail.contains("Checked today at "))
+        updater.heard(.success(new), asked: true)
+        #expect(updater.light == .new && updater.actions.map(\.title) == ["Update…"] && !updater.showsBar)
+
+        // One that comes by itself has no bar.
+        updater.install(["/bin/sh", "-c", "sleep 0.3; exit 1"], new)
+        #expect(updater.hasBar && !updater.showsBar && updater.fraction == nil)
+        updater.isAsked = true
+        #expect(updater.showsBar && updater.topButton == nil && updater.button == "Updating…" && updater.actions.map(\.title) == ["Show the Tab"])
+        updater.hideBar()
+        #expect(!updater.showsBar && updater.topButton == "Updating…")
+        // It didn't work: it says so, and points at its tab.
+        workspace.session!.start(columns: 80, rows: 24)
+        #expect(try await soon { updater.light == .bad })
+        #expect(updater.showsBar && updater.steps.contains { $0.state == .failed } && updater.button == "Update" && updater.actions.map(\.title) == ["Show the Tab"])
+        let tab = workspace.session!.id
+        workspace.newTab()
+        updater.install()
+        #expect(workspace.session?.id == tab && window.shown.isEmpty)
+        // A daily look doesn't take it away.
+        updater.check(asked: false)
+        #expect(updater.light == .bad)
+        workspace.close()
+        #expect(updater.state == .found(new) && !updater.hasTab && updater.steps.isEmpty)
+
+        updater.install(["/bin/sh", "-c", "exit 0"], new)
+        workspace.session!.start(columns: 80, rows: 24)
+        #expect(try await soon { updater.state == .installed(new) })
+        #expect(updater.light == .yours && !updater.isMoving && updater.steps.last?.state == .yours && updater.steps.dropLast().allSatisfy { $0.state == .done } && updater.actions.map(\.title) == ["Restart Now"])
+        #expect(Updater.steps(1, .failed).map(\.spoken).prefix(2) == ["Download: done", "Check: didn't work"] && Updater.steps(0, .paused)[1].state == .waiting)
+    }
+
+    @Test func settingsHasPages() {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        #expect(Set(SettingsPage.allCases.map(\.title)).count == SettingsPage.allCases.count)
+        for page in SettingsPage.allCases {
+            let found = workspace.actions("Settings: \(page.title)")
+            #expect(found.first?.title == "Settings: \(page.title)")
+            found.first?.run()
+        }
+        #expect(window.shown == SettingsPage.allCases.map { "settings \($0.rawValue)" })
     }
 
     @Test func theInstallerHasItsOwnTab() async throws {

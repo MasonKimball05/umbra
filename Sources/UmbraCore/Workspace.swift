@@ -45,7 +45,8 @@ public indirect enum Split: Equatable, Sendable {
     var theme: Theme { get }
     func workspaceChanged()
     func showFind()
-    func showSettings()
+    /// Where they were last, or at one page.
+    func showSettings(_ page: SettingsPage?)
     func edit(host: SavedHost?)
     func edit(snippet: Snippet?)
     func tell(_ title: String, _ words: String)
@@ -622,7 +623,7 @@ public indirect enum Split: Equatable, Sendable {
         if session.canSetUp { return setUp(session) }
         window?.tell("Umbra can't tell where commands start yet", settings.marksCommands
             ? "It can once you've run one in this terminal. This works in bash 4.4 or later and zsh."
-            : "“Mark each command” is off in Settings. Turn it on, then open a new tab.")
+            : "“Mark each command” is off in Settings, under Terminals. Turn it on, then open a new tab.")
     }
 
     /// The same on another computer, which has to be told once.
@@ -799,7 +800,7 @@ public indirect enum Split: Equatable, Sendable {
             action("Save Tabs as Workspace", "To open them together again", .tabs) { [weak self] in self?.saveSet() },
             action("Web Apps on Your Devices", "Open one in your browser", .web) { [weak self] in self?.showWebApps() },
             action("Run a Snippet on Several Devices", "", .snippet) { [weak self] in self?.showRuns() },
-            action("Settings") { [weak self] in self?.window?.showSettings() },
+            action("Settings") { [weak self] in self?.window?.showSettings(nil) },
             action("Check for Updates", "You have \(Umbra.version)") { [weak self] in self?.updater.checkAndTell() },
             action("What's New", "In each version of Umbra") { [weak self] in self?.window?.showNews() },
             action("Send Feedback", "Report a problem or ask for something") { [weak self] in self?.window?.showFeedback(crashed: false) },
@@ -807,6 +808,7 @@ public indirect enum Split: Equatable, Sendable {
             action("Back Up Settings", "With your hosts, snippets and workspaces") { [weak self] in self?.backUp() },
             action("Restore from Backup") { [weak self] in self?.restoreBackup() },
         ]
+        all += SettingsPage.allCases.map { page in action("Settings: \(page.title)", page.words) { [weak self] in self?.window?.showSettings(page) } }
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
         all += sending.map { one in action(one.title, one.title.hasSuffix("Hop") ? "What you've selected, or the last output" : one.title.hasPrefix("Show") ? "The files and lines the last command named" : "This folder, or the file you've selected") { one.run() } }
         if let document, document.isEdited { all.insert(action("Save \(document.name)", document.place.name, .files) { document.save() }, at: 0) }

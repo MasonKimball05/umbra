@@ -35,26 +35,24 @@ import UmbraCore
 @MainActor final class UpdatePage: Page {
     private unowned let owner: AppWindow
     private let heading = label("", "heading-big"), about = label("", "muted"), list = column(0)
-    private let bar = gtk_progress_bar_new()!, title = label(""), detail = label("", "muted", wraps: true), words = label("", wraps: true), buttons = row(8)
+    private let status: UpdateStatus, words = label("", wraps: true), buttons = row(8)
     private var drawn = ""
 
     init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
         self.owner = owner
+        status = UpdateStatus(owner.workspace.updater, isBar: false)
         super.init("Umbra Update", owner, width: 540, height: 400, closed: closed)
-        for part in [column(3, heading, about), grows(scrolls(list), down: true), column(6, bar, title, detail), words, buttons] { add(part, to: body) }
+        for part in [column(3, heading, about), grows(scrolls(list), down: true), status.widget, words, buttons] { add(part, to: body) }
         draw()
     }
 
     func draw() {
         let updater = owner.workspace.updater
         guard let new = updater.release else { return Main.run { [weak self] in self?.close() } }
-        let isComing = if case .downloading = updater.state { true } else { false }
-        for part in [bar, title, detail] { gtk_widget_set_visible(part, isComing ? 1 : 0) }
-        gtk_progress_bar_set_fraction(the(bar), updater.progress.fraction ?? 0)
-        gtk_label_set_text(the(title), updater.progress.title)
-        gtk_label_set_text(the(detail), updater.progress.detail)
+        gtk_widget_set_visible(status.widget, updater.hasBar ? 1 : 0)
+        status.draw()
         // The rest only when it's something else, so a button isn't replaced as you press it.
-        let now = "\(updater.state) \(updater.progress.isPaused) \(updater.progress.canPause) \(updater.cost)"
+        let now = "\(updater.state) \(updater.progress.isPaused) \(updater.progress.canPause) \(updater.cost) \(updater.hasTab)"
         guard now != drawn else { return }
         drawn = now
         gtk_label_set_text(the(heading), "Umbra \(new.version)")
@@ -62,17 +60,14 @@ import UmbraCore
         empty(list)
         add(Self.changes(new.changes), to: list)
         let problem = updater.problem
-        var said = "", isBad = false
-        switch updater.state {
-        case .downloading: break
-        case .stopped(_, let why): (said, isBad) = (why, true)
-        case .installed: said = "It's installed. Restart Umbra to use it. \(updater.cost)"
-        case .installing: said = "It's being installed in its own tab, where Ubuntu may ask for your password."
-        default: said = problem ?? "When it's here, a tab opens where Ubuntu asks for your password."
+        let isBad = if case .stopped = updater.state { true } else { false }
+        let said = switch updater.state {
+        case .downloading, .stopped, .installing: ""
+        case .installed: "If you restart: \(updater.cost)"
+        default: problem ?? "When it's here, a tab opens where Ubuntu asks for your password."
         }
         gtk_label_set_text(the(words), said)
         gtk_widget_set_visible(words, said.isEmpty ? 0 : 1)
-        if isBad { gtk_widget_add_css_class(words, "bad") } else { gtk_widget_remove_css_class(words, "bad") }
         empty(buttons)
         let gap = grows(row())
         func put(_ all: Widget...) { for one in all { add(one, to: buttons) } }
@@ -86,7 +81,7 @@ import UmbraCore
         default:
             put(button("Skip This Version", "plain") { updater.skip() }, gap, later())
             if problem != nil { put(button("Open Release Page", "main") { [unowned self] in owner.open(new.page) }) } else {
-                put(button(isBad ? "Try Again" : "Update", "main") { updater.install() })
+                put(button(updater.hasTab ? "Show the Tab" : isBad ? "Try Again" : "Update", "main") { updater.install() })
             }
         }
     }

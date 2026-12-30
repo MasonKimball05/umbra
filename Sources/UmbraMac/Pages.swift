@@ -83,14 +83,10 @@ struct UpdatePage: View {
 
     @ViewBuilder private func status(_ updater: Updater, _ theme: Theme) -> some View {
         switch updater.state {
-        case .downloading:
-            VStack(alignment: .leading, spacing: 6) {
-                ProgressView(value: updater.progress.fraction ?? 0)
-                Text(updater.progress.title).fontWeight(.medium).monospacedDigit()
-                Text(updater.progress.detail).foregroundStyle(theme.muted.color).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-            }
-        case .stopped(_, let why): words(why, theme.ansi[1])
-        case .ready: words("It's downloaded and checked, and goes in when you quit Umbra. Or restart now: \(updater.cost)", theme.text)
+        case .downloading, .stopped, .installing, .installed: UpdateStatus()
+        case .ready:
+            UpdateStatus()
+            words("If you restart: \(updater.cost)", theme.muted)
         default: if let problem = updater.problem { words(problem, theme.muted) }
         }
     }

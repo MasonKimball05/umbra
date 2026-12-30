@@ -80,7 +80,7 @@ import Testing
         func view(_ phase: Download.Phase, done: Int = 5_000_000, quiet: Double = 0, running: Double = 5, since: (Double, Int)? = (5, 0), paused: Bool = false) -> UmbraCore.Progress {
             Download.view(phase: phase, done: done, total: 20_000_000, tries: 1, of: 5, why: "GitHub stopped answering", isPaused: paused, quiet: quiet, running: running, since: since)
         }
-        #expect(view(.downloading) == UmbraCore.Progress(fraction: 0.25, title: "Downloading… 25%", detail: "5.0 MB of 20 MB, 1.0 MB a second, less than a minute left", canPause: Download.canPause))
+        #expect(view(.downloading) == UmbraCore.Progress(fraction: 0.25, title: "Downloading… 25%", detail: "5.0 MB of 20 MB, 1.0 MB a second, less than a minute left", left: "less than a minute left", canPause: Download.canPause))
         #expect(view(.downloading, running: 60, since: (10, 4_000_000)).detail.hasSuffix("100 KB a second, about 3 minutes left. Your connection to GitHub is slow right now. You can keep working."))
         #expect(view(.downloading, quiet: 9).detail.contains("Nothing has come in for 9 seconds"))
         #expect(view(.waiting).title == "Trying again (2 of 5)…" && view(.waiting).detail == "The download stopped: GitHub stopped answering.")

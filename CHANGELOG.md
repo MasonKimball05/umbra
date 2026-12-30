@@ -2,6 +2,15 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+## 0.7.0
+
+- See how an update is going in a bar under your terminals: how far it is, how long is left, and buttons to cancel or restart. On a Mac it can pause too.
+- Updates show each step, such as Download, Check and Restart, with a mark for the ones that are done, under way or didn't work.
+- Settings has pages: Appearance, Layout and Icon, Terminals, Alerts, Your Other Apps, AI, Updates, and Backup and Help.
+- Search opens any page of Settings. Type its name.
+- Fixed on Ubuntu: a maximized window left the names off its buttons.
+- Fixed on Ubuntu: if installing an update didn't work, Umbra kept saying it was updating.
+
 ## 0.6.0
 
 - Works with Hop, Eclipse and Loom, where they're on the same computer. Look under Your other apps in Settings.

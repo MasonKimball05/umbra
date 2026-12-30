@@ -44,7 +44,7 @@ struct Island: View {
         let workspace = model.workspace
         return HStack(spacing: 4) {
             // As wide as its tabs, until they'd reach the buttons beside it. Every tab says its name while there's room.
-            let isWordy = model.isWordy(room.width), sides: CGFloat = (isWordy ? 660 : 400) + (workspace.sending.isEmpty ? 0 : isWordy ? 120 : 60) + (workspace.updater.button.map { $0.count > 10 ? 210 : 100 } ?? 0), most = (isOpen ? min(CGFloat(Look.island), room.width) : room.width - sides) - 84
+            let isWordy = model.isWordy(room.width), sides: CGFloat = (isWordy ? 660 : 400) + (workspace.sending.isEmpty ? 0 : isWordy ? 120 : 60) + (workspace.updater.topButton.map { $0.count > 7 ? 150 : 60 } ?? 0), most = (isOpen ? min(CGFloat(Look.island), room.width) : room.width - sides) - 84
             let count = CGFloat(workspace.tabs.count), isNamed = count * 104 + 16 <= most
             let longest = min(200, max(44, (most - 16) / max(1, count) - 62))
             let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { Chip(index: $0, tab: $1, theme: theme, isNamed: isNamed, longest: longest) } }
@@ -179,8 +179,9 @@ struct HopBar: View {
             BarButton(icon: "network", title: "Devices", help: "Open a terminal or files on another computer", showsWords: showsWords) { model.openIsland(.places) }
             BarButton(icon: "folder", title: "Files", help: "Copy files between your devices (⇧⌘E)", showsWords: showsWords) { model.workspace.openFiles() }
             BarButton(icon: "text.badge.plus", title: "Snippets", help: "Commands you use often", showsWords: showsWords) { model.openIsland(.snippets) }
+            // On this side, which has the most room.
+            UpdateButton().padding(.leading, 4)
             WindowDrag()
-            UpdateButton()
             TerminalButtons(showsWords: showsWords, hasSplit: false)
             SendButton(showsWords: showsWords)
             ThemeMenu { BarLabel(icon: "paintpalette", title: "Theme", showsWords: showsWords) }.fixedSize()

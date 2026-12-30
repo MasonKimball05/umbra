@@ -271,6 +271,16 @@ enum Updates {
     public private(set) var state = State.idle { didSet { if state != oldValue { workspace?.changed() } } }
     /// While it's downloading.
     public private(set) var progress = Progress() { didSet { if progress != oldValue { workspace?.changed() } } }
+    /// Which of the steps it's at, or stopped at.
+    private(set) var at = 0
+    /// You pressed Update, so it may show how it's going.
+    var isAsked = false
+    /// What the bar was hidden at.
+    var hidden = "" { didSet { if hidden != oldValue { workspace?.changed() } } }
+    /// Ubuntu's tab is there, at work or stopped.
+    public private(set) var hasTab = false
+    /// When GitHub last answered.
+    private(set) var lastHeard: Date?
     private weak var workspace: Workspace?
     private(set) var willOpenAgain = false
     private var download: Download?, folder: URL?
@@ -308,8 +318,10 @@ enum Updates {
     public var button: String? {
         switch state {
         case .found, .stopped: "Update"
-        case .downloading, .installing: "Updating…"
-        case .ready, .installed: "Restart to Update"
+        // None longer than this, or the buttons beside it lose their names.
+        case .downloading: progress.isPaused ? "Paused" : at == 0 ? progress.fraction.map { "Updating \(min(99, Int($0 * 100)))%" } ?? "Updating…" : "Updating…"
+        case .installing: "Updating…"
+        case .ready, .installed: "Update Ready"
         default: nil
         }
     }
@@ -346,18 +358,21 @@ enum Updates {
     }
 
     public func check(asked: Bool, then: (@MainActor @Sendable () -> Void)? = nil) {
-        switch state { case .checking, .downloading, .installing, .installed: then?(); return; default: break }
+        switch state { case .checking, .downloading, .installing, .installed: then?(); return; default: if hasTab { then?(); return } }
         // One that's waiting stays, unless there's one newer still.
         let before = state
         lastCheck = Date()
-        state = .checking
+        // Nothing moves in the window for a look you didn't ask for.
+        let isQuiet = if case .ready = before { !asked } else { false }
+        if !isQuiet { state = .checking }
         Main.background { try Updates.ask().flatMap { try Updates.newer($0, than: Umbra.version) } } then: { [weak self] result in
-            self?.heard(result, asked: asked, before: before)
+            if let self, !isQuiet || state == before { heard(result, asked: asked, before: before) }
             then?()
         }
     }
 
     func heard(_ result: Result<Release?, Error>, asked: Bool, before: State = .idle) {
+        if case .success = result { lastHeard = Date() }
         if case .ready(let here) = before {
             guard case .success(let new?) = result, Updates.isNewer(new.version, than: here.version) else { state = before; return }
             forget()
@@ -371,7 +386,7 @@ enum Updates {
             let isUnwanted = !asked && new.version == workspace?.settings.skippedUpdate
             state = isUnwanted ? .idle : .found(new)
             #if os(macOS)
-            if !asked, !isUnwanted, workspace?.settings.installsUpdates == true, problem == nil { install() }
+            if !asked, !isUnwanted, workspace?.settings.installsUpdates == true, problem == nil { install(asked: false) }
             #endif
         }
     }
@@ -391,13 +406,15 @@ enum Updates {
     // MARK: Doing
 
     /// The button: the window with what's new, how it's going and the choices.
-    public func show() { if case .installing = state { workspace?.showInstaller() } else if release != nil { workspace?.window?.showUpdate() } }
+    public func show() { if hasTab { workspace?.showInstaller() } else if release != nil { workspace?.window?.showUpdate() } }
 
     /// Also after it stopped, or was put off.
-    public func install() {
+    public func install() { if hasTab { show() } else { install(asked: true) } }
+    private func install(asked: Bool) {
         let new: Release
         switch state { case .found(let one), .stopped(let one, _): new = one; default: return }
         if let problem { workspace?.window?.tell("Umbra can't install this itself", problem); return }
+        (isAsked, hidden, at) = (asked, "", 0)
         do { try start(new) } catch { stop(new, error.localizedDescription) }
     }
 
@@ -412,8 +429,8 @@ enum Updates {
         self.folder = folder
         let coming = Download(new.file, to: folder.appendingPathComponent(new.name), digest: new.digest, total: new.size)
         download = coming
-        state = .downloading(new)
         progress = coming.view()
+        state = .downloading(new)
         follow(coming)
         Main.background {
             let file = try coming.fetch()
@@ -429,6 +446,7 @@ enum Updates {
             // Canceled meanwhile.
             guard let self, download === coming else { return }
             download = nil
+            at = coming.isChecking ? 1 : 0
             switch result {
             case .failure(let error): stop(new, error.localizedDescription)
             case .success(let file): arrived(new, file)
@@ -439,6 +457,7 @@ enum Updates {
     private func follow(_ coming: Download) {
         Main.after(1) { [weak self] in
             guard let self, download === coming else { return }
+            at = coming.isChecking ? 1 : 0
             progress = coming.view()
             follow(coming)
         }
@@ -460,6 +479,7 @@ enum Updates {
     public func skip() {
         guard let new = release else { return }
         workspace?.settings.skippedUpdate = new.version
+        hasTab = false
         forget()
         state = .idle
     }
@@ -484,14 +504,26 @@ enum Updates {
         waiting = file
         state = .ready(new)
         #else
-        state = .installing(new)
-        workspace?.runInstaller(Updates.installing(file, new.version), title: "Updating Umbra") { [weak self] worked in
-            if worked { self?.forget(); self?.state = .installed(new); self?.show() }
-        } closed: { [weak self] in
-            self?.forget()
-            if let self, state == .installing(new) { state = .found(new) }
-        }
+        install(Updates.installing(file, new.version), new)
         #endif
+    }
+
+    /// In a tab. If it doesn't work, the tab stays, says why and can try again.
+    func install(_ argv: [String], _ new: Release) {
+        (at, hasTab) = (2, true)
+        state = .installing(new)
+        workspace?.runInstaller(argv, title: Self.tab) { [weak self] worked in
+            guard let self, hasTab else { return }
+            guard worked else { return stop(new, "The tab “\(Self.tab)” says why, and can try again.") }
+            hasTab = false
+            forget()
+            state = .installed(new)
+        } closed: { [weak self] in
+            guard let self, hasTab else { return }
+            hasTab = false
+            forget()
+            state = .found(new)
+        }
     }
 
     /// What restarting would end.
