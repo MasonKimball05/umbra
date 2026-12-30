@@ -16,6 +16,8 @@ import UmbraCore
     /// Output waits behind a marker until VTE has reached it, so the line it's on is known.
     private enum Piece { case output(Data), mark(CommandMark?) }
     private var waiting: [Piece] = [], isReaching = false, reaching: CommandMark?, reaches = 0
+    /// Questions VTE hasn't answered yet.
+    private var owed = 0
     /// VTE counts lines from the first there ever was, but scrolls from the oldest it still has. This is that one's number.
     private var oldest = 0, answer: Data?, hasMoved = false
 
@@ -65,7 +67,10 @@ import UmbraCore
             self.session.programTitle = String(String(cString: title).prefix(200))
         }
         let focus = gtk_event_controller_focus_new()!
-        on(UnsafeMutableRawPointer(focus), "enter") { [weak self] in if let self { self.owner.workspace.focus(self.session.id) } }
+        on(UnsafeMutableRawPointer(focus), "enter") { [weak self] in
+            // Once another window of Umbra's closes, the one from before can get it for a moment, though its tab isn't the one in front any more.
+            if let self, self.owner.workspace.tab?.split?.sessions.contains(self.session.id) == true { self.owner.workspace.focus(self.session.id) }
+        }
         gtk_widget_add_controller(terminal, focus)
         onPress(terminal, control: true) { [weak self] x, y in self?.follow(x, y) }
         onMenu(terminal) { [weak self] in self?.menu() ?? [] }
@@ -98,6 +103,7 @@ import UmbraCore
             case .mark(let mark):
                 (isReaching, reaching, answer) = (true, mark, nil)
                 reaches += 1
+                owed += 1
                 let now = reaches
                 // Which line of the screen is this? The answer is the last one before the marker.
                 feed(Data("\u{1b}[6n\u{1b}]666;vte.ext.umbra.mark=\(now)\u{1b}\\".utf8))
@@ -108,8 +114,9 @@ import UmbraCore
     }
 
     private func reached(_ number: Int) {
-        // One that comes too late isn't the next one's.
-        guard isReaching, number == reaches else { return }
+        owed = reaches - number
+        // One that comes too late, as from a terminal that wasn't drawn for a while, isn't the next one's. Nor is it for the shell.
+        guard isReaching, number == reaches else { answer = nil; return }
         let line = cursor
         if let answer, let row = Self.screenLine(answer) { oldest = max(0, line - (row - 1) - (kept - vte_terminal_get_row_count(the(terminal)))) }
         answer = nil
@@ -127,7 +134,7 @@ import UmbraCore
 
     /// Keys, and what VTE answers programs. Only the answer to Umbra's own question stays here.
     private func typed(_ data: Data) {
-        guard isReaching, Self.screenLine(data) != nil else { return session.send(data) }
+        guard owed > 0, Self.screenLine(data) != nil else { return session.send(data) }
         if let answer { session.send(answer) }
         answer = data
     }

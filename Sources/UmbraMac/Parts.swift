@@ -154,6 +154,9 @@ struct SideFoot: View {
         VStack(spacing: 0) {
             Rectangle().fill(model.theme.text.color.opacity(0.12)).frame(height: 1).padding(.horizontal, 8).padding(.bottom, 6)
             if model.workspace.updater.topButton != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
+            if model.workspace.nextButton != nil { NextButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
+            Button { model.showOverview() } label: { SideLabel(icon: "rectangle.stack", title: "All Terminals") }.buttonStyle(.plain).help("What each is doing, and where (⇧⌘M)")
+            Button { model.showHistory() } label: { SideLabel(icon: "clock.arrow.circlepath", title: "Command History") }.buttonStyle(.plain).help("Find a command and run it again (⇧⌘Y)")
             Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help("Browse files (⇧⌘E)")
             Button { model.workspace.showWebApps() } label: { SideLabel(icon: "globe", title: "Web Apps") }.buttonStyle(.plain).help("Open what runs on your other devices in your browser (⇧⌘B)")
             ThemeMenu { SideLabel(icon: "paintpalette", title: "Theme") }

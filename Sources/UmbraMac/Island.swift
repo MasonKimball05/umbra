@@ -44,11 +44,16 @@ struct Island: View {
         let workspace = model.workspace
         return HStack(spacing: 4) {
             // As wide as its tabs, until they'd reach the buttons beside it. Every tab says its name while there's room.
-            let isWordy = model.isWordy(room.width), sides: CGFloat = (isWordy ? 660 : 400) + (workspace.sending.isEmpty ? 0 : isWordy ? 120 : 60) + (workspace.updater.topButton.map { $0.count > 7 ? 150 : 60 } ?? 0), most = (isOpen ? min(CGFloat(Look.island), room.width) : room.width - sides) - 84
-            let count = CGFloat(workspace.tabs.count), isNamed = count * 104 + 16 <= most
-            let longest = min(200, max(44, (most - 16) / max(1, count) - 62))
+            let isWordy = model.isWordy(room.width), sending: CGFloat = workspace.sending.isEmpty ? 0 : isWordy ? 60 : 30
+            let isTight = workspace.nextButton != nil && room.width < CGFloat(Look.leastNext)
+            let left: CGFloat = (isWordy ? 328 : 179) + (workspace.updater.topButton.map { isTight ? 36 : $0.count > 7 ? 150 : 82 } ?? 0) + (workspace.nextButton == nil ? 0 : isTight ? 47 : 148)
+            let most = (isOpen ? min(CGFloat(Look.island), room.width) : room.width - 2 * max(left, (isWordy ? 330 : 200) + sending)) - 84
+            // A tab that wants you says so beside its name.
+            let marks = CGFloat(workspace.tabs.filter { workspace.attention($0) != nil }.count) * 56
+            let count = CGFloat(workspace.tabs.count), isNamed = count * 104 + 16 + marks <= most
+            let longest = min(200, max(44, (most - 16 - marks) / max(1, count) - 62))
             let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { Chip(index: $0, tab: $1, theme: theme, isNamed: isNamed, longest: longest) } }
-            if isNamed || (count - 1) * 38 + 190 <= most { all } else { ScrollView(.horizontal, showsIndicators: false) { all }.frame(width: most) }
+            if isNamed || (count - 1) * 38 + 190 <= most { all.fixedSize() } else { ScrollView(.horizontal, showsIndicators: false) { all }.frame(width: most) }
             if isOpen { Spacer(minLength: 0) }
             IconButton(name: "plus", help: "New tab (⌘T)", on: theme) { workspace.newTab(); close() }
             IconButton(name: isOpen ? "chevron.up" : "magnifyingglass", help: isOpen ? "Close (Escape)" : "Search or connect (⇧⌘P)", on: theme) { model.showsPalette.toggle() }
@@ -65,7 +70,7 @@ struct Island: View {
                 HStack(spacing: 7) {
                     Image(systemName: look.icon).font(.system(size: 12)).foregroundStyle(look.isShared ? theme.ai.color : look.isSelected ? theme.accent.color : theme.muted.color)
                     if hasName { Text(look.title).font(.system(size: 12.5, weight: look.isSelected ? .semibold : .regular)).lineLimit(1).truncationMode(.tail).frame(maxWidth: CGFloat(look.title.count) * 7.2 > longest ? longest : nil) }
-                    if let attention = look.attention { AttentionMark(attention: attention, theme: theme, isShort: !hasName) }
+                    if let attention = look.attention { AttentionMark(attention: attention, theme: theme, isShort: !isNamed) }
                     if let part = model.workspace.status(tab).progress { Ring(part: part, theme: theme) }
                 }
                 .padding(.leading, hasName ? 11 : 8).padding(.trailing, hasName ? 4 : 8).frame(height: 26).help(look.title + (look.attention.map { ": \($0.words)" } ?? "")).modifier(TabActions(index: index, tab: tab, look: look))
@@ -101,6 +106,7 @@ struct Island: View {
                         VStack(alignment: .leading, spacing: 8) {
                             switch page {
                             case .home:
+                                TerminalDoors(theme: theme, used: close)
                                 ForEach(Array(model.workspace.tabs.enumerated()), id: \.element.id) { Card(index: $0, tab: $1, theme: theme, done: close) }
                                 VStack(alignment: .leading, spacing: 0) { PlacesList(parts: [.workspaces], on: theme, used: close) }
                             case .places: VStack(alignment: .leading, spacing: 0) { PlacesList(parts: [.devices, .hosts], on: theme, used: close) }
@@ -173,14 +179,15 @@ struct Island: View {
 /// What the island doesn't show, on either side of it.
 struct HopBar: View {
     @EnvironmentObject var model: AppModel
-    let showsWords: Bool
+    let showsWords: Bool, width: CGFloat
     var body: some View {
         HStack(spacing: 2) {
             BarButton(icon: "network", title: "Devices", help: "Open a terminal or files on another computer", showsWords: showsWords) { model.openIsland(.places) }
             BarButton(icon: "folder", title: "Files", help: "Copy files between your devices (⇧⌘E)", showsWords: showsWords) { model.workspace.openFiles() }
             BarButton(icon: "text.badge.plus", title: "Snippets", help: "Commands you use often", showsWords: showsWords) { model.openIsland(.snippets) }
             // On this side, which has the most room.
-            UpdateButton().padding(.leading, 4)
+            UpdateButton(showsWords: model.workspace.nextButton == nil || width >= CGFloat(Look.leastNext)).padding(.leading, 4)
+            NextButton(showsWords: width >= CGFloat(Look.leastNext)).padding(.leading, 4)
             WindowDrag()
             TerminalButtons(showsWords: showsWords, hasSplit: false)
             SendButton(showsWords: showsWords)

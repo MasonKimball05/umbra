@@ -29,6 +29,11 @@ import Testing
     func showNews() { shown.append("news") }
     func showWebApps() { shown.append("web apps") }
     func showRuns() { shown.append("runs") }
+    var showsOverview = false, isDropDownInFront = false
+    func showOverview() { showsOverview = true }
+    func showHistory() { shown.append("history") }
+    func comeForward() { shown.append("window") }
+    func showDropDown(_ isShown: Bool) { isDropDownInFront = isShown }
     var typed: String?
     func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) { asked.append(title); if let typed { then(typed) } }
     func showFeedback(crashed: Bool) { shown.append(crashed ? "crash" : "feedback") }
@@ -517,5 +522,232 @@ extension WorkspaceTests {
         #expect(try await soon { session.watch(); return session.attention == .finished })
         #expect(!session.hasMarks && window.notices.count == 1 && session.lastOutputText(hidesSecrets: false) == nil)
         session.hangUp()
+    }
+
+    // MARK: 0.8
+
+    @Test func keepsCommandsOnlyIfYouWantThem() async throws {
+        let old = ProcessInfo.processInfo.environment["HOME"]!
+        defer { setenv("HOME", old, 1); setenv("SHELL", "/bin/sh", 1) }
+        let place = try home(), work = place + "/work"
+        try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        defer { workspace.settings.keepsHistory = false; workspace.history.clear() }
+        let session = workspace.newTab(.local(folder: work))
+        session.output = { _ in }
+        session.start(columns: 80, rows: 24)
+        @MainActor func run(_ text: String) async throws {
+            let before = session.commandsEnded
+            session.send(Data((text + "\r").utf8))
+            #expect(try await soon { session.commandsEnded > before })
+        }
+        #expect(try await soon { session.saysCommands && session.state == .atPrompt })
+        try await run("echo unseen")
+        #expect(session.command?.text == "echo unseen" && workspace.history.all.isEmpty)
+        workspace.settings.keepsHistory = true
+        try await run("cd /; (exit 3)")
+        #expect(workspace.history.all.first?.folder?.hasSuffix("/work") == true)
+        workspace.history.clear()
+        try await run("cd ~/work")
+        workspace.history.clear()
+        try await run("(exit 3)")
+        try await run(" echo spaced")
+        try await run("export API_TOKEN=abcdefgh1234")
+        // What's only printed doesn't know the shell's key.
+        try await run("printf '\\033]133;D;0\\007\\033]133;A;umbra=1;dir=/\\007\\033]133;C;umbra=1;cmd=evil\\007'")
+        try await run("echo last")
+        #expect(workspace.history.all.map(\.command) == ["(exit 3)", "export API_TOKEN=[hidden]", "printf '\\033]133;D;0\\007\\033]133;A;umbra=1;dir=/\\007\\033]133;C;umbra=1;cmd=evil\\007'", "echo last"])
+        let first = workspace.history.all[0], hidden = workspace.history.all[1]
+        #expect(first.code == 3 && first.hasFailed && first.folder?.hasSuffix("/work") == true && first.place == "This Computer")
+        #expect(hidden.isPartial && !first.isPartial)
+        // In a file only you can read, without the secret.
+        workspace.history.save()
+        let file = Folder.data.path + "/history.json"
+        #expect(try !String(contentsOfFile: file, encoding: .utf8).contains("abcdefgh1234"))
+        #expect(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int == 0o600)
+        // Again, in the terminal in front.
+        let before = session.commandsEnded
+        workspace.run(hidden)
+        #expect(session.isInCommand == false)
+        workspace.run(first)
+        #expect(try await soon { session.commandsEnded == before + 1 } && window.asked.isEmpty && window.shown.last == "window")
+        // Kept once, now as the latest.
+        #expect(workspace.history.all.last?.command == "(exit 3)" && workspace.history.all.count == 4)
+        window.says = false
+        workspace.run(PastCommand(command: "rm -rf x"))
+        workspace.run(PastCommand(command: "ls", device: "mini", name: "mini"))
+        #expect(window.asked == ["Run this in “\(session.title)”?", "Run this in “\(session.title)”?"] && session.commandsEnded == before + 1)
+        session.send(Data("sleep 2\r".utf8))
+        #expect(try await soon { session.isInCommand })
+        workspace.run(PastCommand(command: "ls"))
+        #expect(window.told.last == "Umbra couldn't run that")
+        window.says = true
+        workspace.clearHistory()
+        #expect(workspace.history.all.isEmpty && !FileManager.default.fileExists(atPath: file))
+        session.hangUp()
+    }
+
+    @Test func onlyAShellYouSetUpAddsToTheHistory() throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        workspace.settings.keepsHistory = true
+        defer { workspace.settings.keepsHistory = false; workspace.settings.setUp = []; workspace.history.clear() }
+        func says(_ key: String, _ command: String) -> Data { Data("\u{1b}]133;A;umbra=\(key);dir=/srv/app;branch=main\u{7}$ \u{1b}]133;C;umbra=\(key);cmd=\(command)\u{7}\u{1b}]133;D;2\u{7}".utf8) }
+        // Printed where no shell says anything: on this computer, and on one that isn't set up.
+        let mini = Session.Place.ssh(SSHTarget(address: "mini"), name: "Mini", command: "")
+        for place in [.local(folder: nil), mini] {
+            let session = workspace.newTab(place)
+            session.receive(says("1", "evil"))
+            #expect(!session.saysCommands && workspace.history.all.isEmpty && (session.whereabouts.branch == nil))
+        }
+        workspace.settings.setUp = ["mini"]
+        let session = workspace.newTab(mini)
+        session.receive(says("12", "make"))
+        session.receive(says("1", "evil"))
+        #expect(session.saysCommands && session.whereabouts.folder == "/srv/app" && session.whereabouts.branch == "main")
+        let one = try #require(workspace.history.all.first)
+        #expect(workspace.history.all.count == 1 && one.command == "make" && one.place == "Mini" && one.device == "mini" && one.folder == "/srv/app" && one.code == 2)
+        #expect(workspace.history.devices.map(\.name) == ["Mini"] && workspace.history.find("", device: "mini").count == 1)
+        #expect(workspace.glances.contains { $0.branch == "main" })
+        workspace.run(one)
+        #expect(window.asked.isEmpty)
+    }
+
+    @Test func findsPastCommands() {
+        let history = CommandHistory {}
+        history.clear()
+        for (index, one) in [("npm test", "", "/a"), ("git push origin main", "mini", "/b"), ("npm run build", "mini", "/b"), ("npm test", "", "/a")].enumerated() {
+            history.add(PastCommand(command: one.0, device: one.1, name: one.1, folder: one.2, ran: Date(timeIntervalSince1970: Double(index))))
+        }
+        #expect(history.find("").map(\.command) == ["npm test", "npm run build", "git push origin main"])
+        #expect(history.find("NPM te").map(\.command) == ["npm test"] && history.find("push git").count == 1)
+        #expect(history.find("npm", device: "mini").count == 1 && history.find("", device: "").count == 1 && history.find("", folder: "/b").count == 2)
+        #expect(history.devices.map(\.name) == ["This Computer", "mini"] && history.folders(on: "mini").map(\.id) == ["/b"])
+        for index in 0..<2100 { history.add(PastCommand(command: "echo \(index)")) }
+        #expect(history.all.count == CommandHistory.most && history.find("").first?.command == "echo 2099")
+        history.clear()
+    }
+
+    @Test func hidesSecretsInCommands() {
+        for (typed, kept) in [
+            ("mysql -u me -phunter22 db", "mysql -u me -p[hidden] db"), ("tool login --password hunter22 -v", "tool login --password [hidden] -v"),
+            ("curl -s -u me:hunter22 https://x.dev", "curl -s -u me:[hidden] https://x.dev"), ("sshpass -p 'a b' ssh me@x", "sshpass -p [hidden] ssh me@x"),
+            ("export API_KEY=abcd1234", "export API_KEY=[hidden]"), ("gh auth login --with-token", "gh auth login --with-token"),
+            ("tool --token $TOKEN", "tool --token $TOKEN"), ("ssh -p 22 me@mini", "ssh -p 22 me@mini"), ("curl -H 'Authorization: Bearer abcdef' x", "curl -H 'Authorization: Bearer [hidden]' x"),
+        ] { #expect(Safety.hideInCommand(typed) == kept) }
+    }
+
+    @Test func aClosedTabComesBack() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        let place = NSTemporaryDirectory() + "umbra-closed-\(getpid())"
+        try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: place) }
+        #expect(!workspace.canReopen)
+        workspace.newTab()
+        let one = workspace.newTab(.local(folder: place))
+        one.customTitle = "Work"
+        one.start(columns: 80, rows: 24)
+        #expect(try await soon { one.state == .atPrompt })
+        workspace.split(.stacked)
+        workspace.session?.customTitle = "Below"
+        workspace.newTab()
+        workspace.close(tab: 1)
+        #expect(workspace.tabs.count == 2 && workspace.canReopen)
+        workspace.reopenTab()
+        #expect(workspace.selected == 1 && !workspace.canReopen)
+        let back = workspace.tab!.split!.sessions.compactMap { workspace.sessions[$0] }
+        #expect(back.map(\.title) == ["Work", "Below"] && back.allSatisfy { !$0.isShared && $0.folder?.hasSuffix(Path.name(place)) == true })
+        // One part of a split, and one whose shell you left.
+        workspace.close()
+        #expect(workspace.tab?.split?.sessions.count == 1)
+        workspace.reopenTab()
+        #expect(workspace.tabs.count == 4 && workspace.tab?.split?.sessions.count == 1)
+        let left = workspace.session!
+        left.start(columns: 80, rows: 24)
+        #expect(try await soon { left.state == .atPrompt && left.lastOutput != .distantPast && left.quiet > 0.2 })
+        left.keepFolder()
+        try await Task.sleep(for: .seconds(2))
+        left.send(Data("exit\r".utf8))
+        #expect(try await soon { workspace.tabs.count == 3 })
+        workspace.reopenTab()
+        #expect(workspace.session?.folder?.hasSuffix(Path.name(place)) == true)
+        for session in workspace.sessions.values { session.hangUp() }
+    }
+
+    @Test func goesToTheNextOneThatNeedsYou() {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        let all = (0..<4).map { _ in workspace.newTab() }
+        workspace.goToNext()
+        #expect(window.told == ["Nothing needs you now"] && workspace.nextButton == nil)
+        workspace.heed(.ended(0, seconds: 75), in: all[0])
+        workspace.heed(.ended(1, seconds: 75), in: all[1])
+        workspace.heed(.asked("Allow it?"), in: all[2])
+        #expect(workspace.nextButton == "Next for You (3)")
+        window.isInFront = true
+        var went: [String] = []
+        for _ in 0..<3 { workspace.goToNext(); workspace.looked(); went.append(workspace.session!.id) }
+        #expect(went == [all[2].id, all[1].id, all[0].id] && workspace.nextButton == nil && window.shown == ["window", "window", "window"])
+        #expect(workspace.actions("").first?.title == "New Tab")
+        workspace.heed(.asked("Again"), in: all[3])
+        #expect(workspace.actions("").first?.title == "Next One That Needs Me")
+    }
+
+    @Test func listsEveryTerminal() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        let place = NSTemporaryDirectory() + "umbra-git-\(getpid())", tree = place + "-tree"
+        defer { for one in [place, tree] { try? FileManager.default.removeItem(atPath: one) } }
+        for one in [place + "/.git/worktrees/tree", place + "/deep/er", tree] { try FileManager.default.createDirectory(atPath: one, withIntermediateDirectories: true) }
+        try "ref: refs/heads/feat/x\n".write(toFile: place + "/.git/HEAD", atomically: true, encoding: .utf8)
+        #expect(GitHead.branch(of: place + "/deep/er") == "feat/x")
+        try "gitdir: \(place)/.git/worktrees/tree\n".write(toFile: tree + "/.git", atomically: true, encoding: .utf8)
+        try "0123456789abcdef\n".write(toFile: place + "/.git/worktrees/tree/HEAD", atomically: true, encoding: .utf8)
+        #expect(GitHead.branch(of: tree) == "0123456" && GitHead.branch(of: "/") == nil)
+        let one = workspace.newTab(.local(folder: place)), far = workspace.newTab(.ssh(SSHTarget(address: "nowhere.invalid"), name: "mini", command: ""))
+        one.start(columns: 80, rows: 24)
+        #expect(try await soon { one.state == .atPrompt })
+        window.showsOverview = true
+        // Now and then, as while the page shows: the shell's folder can get its full name only once it's up.
+        #expect(try await soon { workspace.readBranches(); return workspace.glances[0].branch == "feat/x" })
+        #expect(workspace.glances[0].state == .ready && workspace.glances[0].place.hasSuffix(Path.name(place)) && workspace.glances[1].place == "mini" && workspace.glances[1].isInFront)
+        one.send(Data("sleep 3\r".utf8))
+        #expect(try await soon { workspace.glances[0].state == .working })
+        workspace.heed(.asked("x"), in: one)
+        #expect(workspace.glances[0].state == .waiting && Workspace.words(workspace.glances) == "2 terminals, 1 needs you")
+        workspace.go(to: one.id)
+        #expect(workspace.session === one && window.shown.last == "window")
+        for session in [one, far] { session.hangUp() }
+    }
+
+    @Test func theDropDownIsATerminalOfItsOwn() async throws {
+        let workspace = Workspace(), window = FakeWindow()
+        workspace.window = window
+        workspace.settings.restoresTabs = false
+        workspace.begin()
+        defer { workspace.end(); workspace.settings.restoresTabs = true }
+        workspace.follow(link: "umbra://drop-down")
+        #expect(window.isDropDownInFront && Workspace.isDropDown(link: "umbra://drop-down") && !Workspace.isDropDown(link: "umbra://open"))
+        workspace.follow(link: "umbra://drop-down")
+        #expect(!window.isDropDownInFront)
+        let drop = workspace.dropDownSession()
+        #expect(drop === workspace.dropDownSession() && workspace.tabs.count == 1 && workspace.glances.last?.title == "Drop-Down Terminal")
+        workspace.heed(.asked("x"), in: drop)
+        workspace.goToNext()
+        #expect(window.isDropDownInFront)
+        workspace.looked()
+        #expect(drop.attention == nil)
+        workspace.moveDropDownToTab()
+        #expect(workspace.dropDown == nil && workspace.session === drop && !window.isDropDownInFront)
+        // Leaving its shell hides it, and the next is new.
+        let other = workspace.dropDownSession()
+        other.start(columns: 80, rows: 24)
+        #expect(try await soon { other.state == .atPrompt && other.lastOutput != .distantPast && other.quiet > 0.2 })
+        window.isDropDownInFront = true
+        try await Task.sleep(for: .seconds(2))
+        other.send(Data("exit\r".utf8))
+        #expect(try await soon { workspace.dropDown == nil } && !window.isDropDownInFront && workspace.sessions[other.id] == nil)
     }
 }

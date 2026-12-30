@@ -77,6 +77,15 @@ public indirect enum Split: Equatable, Sendable {
     func showFeedback(crashed: Bool)
     func showWebApps()
     func showRuns()
+    func showOverview()
+    /// Whether that's open.
+    var showsOverview: Bool { get }
+    func showHistory()
+    /// The main window, before any other, ready to type in.
+    func comeForward()
+    /// Shows or hides the terminal that comes over other apps.
+    func showDropDown(_ isShown: Bool)
+    var isDropDownInFront: Bool { get }
     /// A line of your own. Nothing happens if you change your mind.
     func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void)
     /// Asks where to save a file, or with no name which one to open. Nothing happens if you change your mind.
@@ -94,7 +103,7 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) var config = SSHConfig("")
     public private(set) var hosts: [SavedHost]
     public private(set) var snippets: [Snippet]
-    public var settings: Preferences { didSet { if settings != oldValue { keep(settingsStore, settings); if isTicking { publish(); if !hopTakesAlerts { forHop = []; alertStore.remove() } }; changed() } } }
+    public var settings: Preferences { didSet { if settings != oldValue { keep(settingsStore, settings); for one in sessions.values { one.wantsCommands = settings.keepsHistory }; if isTicking { publish(); if !hopTakesAlerts { forHop = []; alertStore.remove() } }; changed() } } }
     public weak var window: WorkspaceWindow?
     /// Why AIs can't connect, if they can't.
     public private(set) var aiProblem: String?
@@ -106,6 +115,13 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) lazy var webApps = WebApps { [weak self] in self?.publish(); self?.changed() } show: { [weak self] in self?.window?.open($0) }
     public private(set) lazy var runs = SnippetRuns { [weak self] in self?.changed() }
     var isOpen: Bool { isTicking }
+    public private(set) lazy var history = CommandHistory { [weak self] in self?.changed() }
+    /// The terminal that comes over other apps. It isn't in a tab.
+    public private(set) var dropDown: Session?
+    /// By folder, for the list of all terminals.
+    var branches: [String: String?] = [:], isReadingBranches = false
+    /// What you closed, the latest last. Only until Umbra quits.
+    private var closed: [(root: SavedTab.Node, place: Int)] = []
 
     private let settingsStore = Store<Preferences>(name: "settings")
     private let hostStore = Store<[SavedHost]>(name: "hosts")
@@ -237,6 +253,7 @@ public indirect enum Split: Equatable, Sendable {
         webApps.stopAll()
         publish()
         runs.stop()
+        if settings.keepsHistory { history.finishSaving() }
         updater.finish()
     }
 
@@ -244,7 +261,12 @@ public indirect enum Split: Equatable, Sendable {
         guard isTicking else { return }
         for session in sessions.values { session.watch(); session.watchConnection(); if session.hasNotes { session.tick() } }
         ticks += 1
-        if ticks % 5 == 1 { publishTabs() }
+        if ticks % 5 == 1 {
+            publishTabs()
+            for session in sessions.values { session.keepFolder() }
+            // How long each has been at it.
+            if window?.showsOverview == true { readBranches(); changed() }
+        }
         Main.after(0.4) { [weak self] in self?.tick() }
     }
 
@@ -404,6 +426,9 @@ public indirect enum Split: Equatable, Sendable {
         let session = Session(id: "s\(count)", place: place, openedBy: openedBy)
         sessions[session.id] = session
         session.marksCommands = settings.marksCommands
+        session.wantsCommands = settings.keepsHistory
+        if case .ssh(let target, _, _) = place { session.isSetUp = settings.setUp.contains(target.label) }
+        session.ran = { [weak self, weak session] in if let session { self?.log($0, in: session) } }
         session.lasting = lasting ?? (lasts(place) ? Lasting.newName() : nil)
         session.colors = { [weak self] in self?.window.map { ($0.theme.text, $0.theme.background) } ?? (RGB(0xffffff), RGB(0)) }
         session.changed = { [weak self] in self?.changed() }
@@ -411,7 +436,7 @@ public indirect enum Split: Equatable, Sendable {
         session.ended = { [weak self, weak session] _ in
             guard let self, let session else { return }
             // One you left on purpose goes. One that failed, or that an AI is working with, stays to be read.
-            if !session.failed, !session.isShared { remove(session.id) } else { session.sayEnded() }
+            if !session.failed, !session.isShared { if dropDown !== session { remember(.one(session.restored, session.customTitle), from: session.id) }; remove(session.id) } else { session.sayEnded() }
         }
         return session
     }
@@ -526,10 +551,50 @@ public indirect enum Split: Equatable, Sendable {
         }
         let ids = index == nil ? [tab.focused] : tab.split?.sessions ?? []
         let busy = ids.compactMap { sessions[$0] }.filter { $0.isBusy || $0.outlastsUmbra }
-        let close: @MainActor @Sendable () -> Void = { [weak self] in for id in ids { self?.sessions[id]?.endThere(); self?.remove(id) } }
+        let close: @MainActor @Sendable () -> Void = { [weak self] in
+            // Before they end, while their folders are known.
+            if let split = tab.split, let root = self?.node(index == nil ? .one(tab.focused) : split) { self?.remember(root.fresh, from: ids[0]) }
+            for id in ids { self?.sessions[id]?.endThere(); self?.remove(id) }
+        }
         if busy.isEmpty { close() } else {
             window?.confirm("Close “\(busy[0].title)”?", busy[0].isReconnecting ? "Umbra can't reach the other computer now, so the terminal may keep running there." : busy[0].outlastsUmbra ? "This ends it on the other computer too, with anything running in it. To leave it running, quit Umbra instead. It comes back when you open Umbra again." : busy[0].isRemote ? "You'll be disconnected." : "A program is still running in it.", yes: "Close", then: close)
         }
+    }
+
+    private func remember(_ root: SavedTab.Node, from id: String) {
+        closed.append((root, tabs.firstIndex { $0.split?.sessions.contains(id) == true } ?? tabs.count))
+        if closed.count > 20 { closed.removeFirst() }
+    }
+
+    public var canReopen: Bool { !closed.isEmpty }
+    /// The latest you closed: the same places, names and splits, with new shells.
+    public func reopenTab() {
+        guard let last = closed.popLast() else { return }
+        append([SavedTab(root: last.root)])
+        let new = tabs.removeLast(), place = min(last.place, tabs.count)
+        tabs.insert(new, at: place)
+        new.focused = new.split?.sessions.first ?? ""
+        selected = place
+        changed()
+    }
+
+    // MARK: The drop-down terminal
+
+    /// The one there is, or a new one.
+    public func dropDownSession() -> Session {
+        if let dropDown { return dropDown }
+        let session = makeSession(.local(folder: Folder.home))
+        dropDown = session
+        return session
+    }
+    /// Out of the way of other apps, and here for longer.
+    public func moveDropDownToTab() {
+        guard let session = dropDown else { return }
+        dropDown = nil
+        window?.showDropDown(false)
+        count += 1
+        add(Tab(id: count, split: .one(session.id)))
+        window?.comeForward()
     }
 
     private func drop(_ tab: Tab) {
@@ -544,6 +609,7 @@ public indirect enum Split: Equatable, Sendable {
         guard let session = sessions.removeValue(forKey: id) else { return }
         session.closed()
         forgetAlert(id)
+        if dropDown === session { dropDown = nil; window?.showDropDown(false); changed() }
         guard let tab = tabs.first(where: { $0.split?.sessions.contains(id) == true }) else { return }
         let before = tab.split!.sessions
         guard let rest = tab.split!.removing(id) else { return drop(tab) }
@@ -554,10 +620,11 @@ public indirect enum Split: Equatable, Sendable {
 
     // MARK: Alerts
 
-    private func isWatched(_ session: Session) -> Bool { window?.isInFront == true && tab?.split?.sessions.contains(session.id) == true }
+    private func isWatched(_ session: Session) -> Bool { session === dropDown ? window?.isDropDownInFront == true : window?.isInFront == true && tab?.split?.sessions.contains(session.id) == true }
 
     /// Whatever's in front of you needs no mark. Call it when the window comes to the front.
     public func looked() {
+        if window?.isDropDownInFront == true, let dropDown, dropDown.attention != nil { dropDown.attention = nil; forgetAlert(dropDown.id) }
         guard window?.isInFront == true else { return }
         for session in tab?.split?.sessions.compactMap({ sessions[$0] }) ?? [] where session.attention != nil {
             session.attention = nil
@@ -629,7 +696,12 @@ public indirect enum Split: Equatable, Sendable {
     /// The same on another computer, which has to be told once.
     public func setUp(_ session: Session) {
         window?.confirm("Set up command marks on \(session.isRemote ? "“\(session.title)”" : "this computer")?", "Umbra can then tell you when a command there finishes, and whether it worked. It types one line into this terminal, which should be at a prompt. The line saves a small script in ~/.config/umbra on that computer and adds a line to ~/.bashrc and ~/.zshrc to load it.", yes: "Set Up") { [weak self] in
-            do { try session.type(ShellHook.remote) } catch { self?.window?.tell("Umbra couldn't type that", error.localizedDescription) }
+            do {
+                try session.type(ShellHook.remote)
+                guard let self, case .ssh(let target, _, _) = session.place else { return }
+                if !settings.setUp.contains(target.label) { settings.setUp.append(target.label) }
+                session.isSetUp = true
+            } catch { self?.window?.tell("Umbra couldn't type that", error.localizedDescription) }
         }
     }
 
@@ -646,16 +718,17 @@ public indirect enum Split: Equatable, Sendable {
     }
 
     private func savedTabs(isFresh: Bool) -> [SavedTab] {
-        func node(_ split: Split) -> SavedTab.Node? {
-            switch split {
-            case .one(let id): return sessions[id].flatMap { $0.program == nil ? $0 : nil }.map { .one($0.restored, $0.customTitle, $0.lasting) }
-            case .two(let axis, let a, let b):
-                guard let a = node(a) else { return node(b) }
-                guard let b = node(b) else { return a }
-                return .two(axis, a, b)
-            }
+        tabs.compactMap { $0.split.flatMap(node).map { SavedTab(root: isFresh ? $0.fresh : $0) } }
+    }
+
+    private func node(_ split: Split) -> SavedTab.Node? {
+        switch split {
+        case .one(let id): return sessions[id].flatMap { $0.program == nil ? $0 : nil }.map { .one($0.restored, $0.customTitle, $0.lasting) }
+        case .two(let axis, let a, let b):
+            guard let a = node(a) else { return node(b) }
+            guard let b = node(b) else { return a }
+            return .two(axis, a, b)
         }
-        return tabs.compactMap { $0.split.flatMap(node).map { SavedTab(root: isFresh ? $0.fresh : $0) } }
     }
 
     private func restore() { append(tabStore.load() ?? []) }
@@ -800,6 +873,9 @@ public indirect enum Split: Equatable, Sendable {
             action("Save Tabs as Workspace", "To open them together again", .tabs) { [weak self] in self?.saveSet() },
             action("Web Apps on Your Devices", "Open one in your browser", .web) { [weak self] in self?.showWebApps() },
             action("Run a Snippet on Several Devices", "", .snippet) { [weak self] in self?.showRuns() },
+            action("All Terminals", "What each is doing, and where", .tab) { [weak self] in self?.window?.showOverview() },
+            action("Command History", settings.keepsHistory ? "Find a command and run it again" : "Off until you turn it on") { [weak self] in self?.window?.showHistory() },
+            action("Drop-Down Terminal", "One that comes over other apps", .tab) { [weak self] in self?.window?.showDropDown(true) },
             action("Settings") { [weak self] in self?.window?.showSettings(nil) },
             action("Check for Updates", "You have \(Umbra.version)") { [weak self] in self?.updater.checkAndTell() },
             action("What's New", "In each version of Umbra") { [weak self] in self?.window?.showNews() },
@@ -809,6 +885,8 @@ public indirect enum Split: Equatable, Sendable {
             action("Restore from Backup") { [weak self] in self?.restoreBackup() },
         ]
         all += SettingsPage.allCases.map { page in action("Settings: \(page.title)", page.words) { [weak self] in self?.window?.showSettings(page) } }
+        if canReopen { all.insert(action("Reopen Closed Tab", "With a new shell", .tab) { [weak self] in self?.reopenTab() }, at: 1) }
+        if let next = wanting.first.flatMap({ sessions[$0] }) { all.insert(action(Self.nextHelp, "\(next.title): \(next.wants?.words ?? "")", .tab) { [weak self] in self?.goToNext() }, at: 0) }
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
         all += sending.map { one in action(one.title, one.title.hasSuffix("Hop") ? "What you've selected, or the last output" : one.title.hasPrefix("Show") ? "The files and lines the last command named" : "This folder, or the file you've selected") { one.run() } }
         if let document, document.isEdited { all.insert(action("Save \(document.name)", document.place.name, .files) { document.save() }, at: 0) }

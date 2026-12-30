@@ -2,6 +2,17 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+## 0.8.0
+
+- All Terminals lists every terminal in one place: what it's doing, its device and folder, and its Git branch.
+- When a terminal needs you, has failed or is done, a Next for You button appears. Each press goes to the next one.
+- Reopen Closed Tab brings back the last tab you closed: its folder, name and splits, with new shells.
+- Command History: search what you've run by device and folder, then copy it or run it again. It's off until you turn it on.
+- The history hides secrets it recognizes, stays on this computer, and no AI or other app can read it.
+- Drop-down terminal: one key brings a terminal over whatever you're doing. Choose the key in Settings, under Terminals.
+- On Ubuntu, you give the drop-down its key in the system's keyboard settings. Umbra shows you the command.
+- For history and Git branches on other devices, choose Set Up Command Marks there once more.
+
 ## 0.7.0
 
 - See how an update is going in a bar under your terminals: how far it is, how long is left, and buttons to cancel or restart. On a Mac it can pause too.

@@ -17,9 +17,16 @@ struct SignalTests {
         for cut in [1, 2, 7, .max] { #expect(read(text, cut: cut) == all) }
     }
 
+    @Test func readsWhatUmbrasShellAdds() {
+        let text = "\u{1b}]133;A;umbra=12;dir=/a%3Bb%25/c;branch=feat/x\u{7}$ \u{1b}]133;C;umbra=12;cmd=echo a%3B b=c\u{7}\u{1b}]133;C;cmdline=x\u{7}"
+        for cut in [1, 5, .max] {
+            #expect(read(text, cut: cut) == [.said(ShellWords(key: "12", folder: "/a;b%/c", branch: "feat/x")), .prompt, .said(ShellWords(key: "12", command: "echo a; b=c")), .commandStarted, .commandStarted])
+        }
+    }
+
     @Test func leavesOtherThingsAlone() {
         // A title, a picture with a 7 in it, one far too long, one cut off, and nonsense.
-        #expect(read("\u{1b}]0;title\u{7}\u{1b}Pq\u{7}abc\u{1b}\\\u{1b}]9;\(String(repeating: "x", count: 9000))\u{7}\u{1b}]133;A\u{18}\u{1b}]7501;state=nope\u{7}\u{1b}]133\u{7}\u{1b}[31m") == [])
+        #expect(read("\u{1b}]0;title\u{7}\u{1b}Pq\u{7}abc\u{1b}\\\u{1b}]9;\(String(repeating: "x", count: 20000))\u{7}\u{1b}]133;A\u{18}\u{1b}]7501;state=nope\u{7}\u{1b}]133\u{7}\u{1b}[31m") == [])
         #expect(read("\u{1b}]0;x\u{1b}]133;A\u{7}") == [.prompt])
     }
 
@@ -53,5 +60,5 @@ struct SignalTests {
         #expect(marks.shown(page.rows, in: page).isEmpty)
     }
 
-    @Test func remoteSetupIsOneSafeLine() throws { #expect(try Safety.checkCommand(ShellHook.remote) == ShellHook.remote) }
+    @Test func remoteSetupIsOneSafeLine() throws { #expect(try Safety.checkCommand(ShellHook.remote) == ShellHook.remote && ShellHook.remote.count <= 4000) }
 }

@@ -77,7 +77,7 @@ import UmbraCore
         guard layout == .hop, text(of: entry).isEmpty else { return }
         let workspace = owner.workspace, done: @MainActor () -> Void = { [unowned owner] in owner.hidePalette() }
         let now = switch page {
-        case .home: "home" + workspace.tabs.indices.map { "\(owner.look($0)) \(workspace.status(workspace.tabs[$0]))" }.joined() + "\(workspace.sets)"
+        case .home: "home \(workspace.canReopen)" + workspace.tabs.indices.map { "\(owner.look($0)) \(workspace.status(workspace.tabs[$0]))" }.joined() + "\(workspace.sets)"
         case .places: "places \(workspace.devices) \(workspace.hosts)"
         case .snippets: "snippets \(workspace.snippets)"
         }
@@ -86,6 +86,18 @@ import UmbraCore
         empty(list)
         switch page {
         case .home:
+            let doors = row(8)
+            @MainActor func door(_ title: String, _ help: String, isOn: Bool = true, _ run: @escaping @MainActor () -> Void) {
+                let one = button(title, "door", run: run)
+                gtk_widget_set_tooltip_text(one, help)
+                gtk_widget_set_focus_on_click(one, 0)
+                gtk_widget_set_sensitive(one, isOn ? 1 : 0)
+                add(one, to: doors)
+            }
+            door("All Terminals", "What each is doing, and where (Ctrl+Shift+M)") { [unowned owner] in done(); owner.showOverview() }
+            door("Command History", "Find a command and run it again (Ctrl+Shift+Y)") { [unowned owner] in done(); owner.showHistory() }
+            door("Reopen Closed Tab", "With a new shell (Ctrl+Shift+Z)", isOn: workspace.canReopen) { done(); workspace.reopenTab() }
+            add(doors, to: list)
             for index in workspace.tabs.indices {
                 let look = owner.look(index), status = workspace.status(workspace.tabs[index])
                 let title = label(look.title, "title")

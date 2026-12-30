@@ -38,6 +38,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// Runs this instead of a shell. It isn't reopened with your tabs.
     var program: [String]?
     var marksCommands = false
+    /// Whether there's a history to keep them in.
+    var wantsCommands = false
     /// What tmux calls it on the other computer, for one that outlasts the connection.
     var lasting: String?
     /// Whether it was there before Umbra opened.
@@ -86,6 +88,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         return after.starts(with: Data("\r \r".utf8)) ? data[..<mark.lowerBound] + after.dropFirst(3) : data
     }
     var changed: () -> Void = {}
+    /// A command begins, or has ended.
+    var ran: (ShellCommand) -> Void = { _ in }
     var ended: (Int32) -> Void = { _ in }
     /// Its tab is gone.
     var closed: () -> Void = {}
@@ -103,6 +107,18 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     public private(set) var hasMarks = false
     /// It said where its prompt is, so it'll say the rest once a command runs.
     private var showsPrompt = false
+    /// What the shell signs its words with, so printed text can't pass for them. Umbra gives it to a shell on this computer.
+    /// Another computer's makes its own, and the first one counts there, but only where you've set it up.
+    private var key: String?, typed: String?
+    var isSetUp = false
+    /// Whether its shell says what's typed.
+    private(set) var saysCommands = false
+    /// Where the shell says it is, on another computer.
+    private(set) var said: (folder: String?, branch: String?) = (nil, nil)
+    /// Its latest command in the history.
+    var kept: String?
+    /// Kept for once the shell has ended.
+    private var lastFolder: String?
     private(set) var commandsEnded = 0
     private(set) var readCommands = 0
     /// Set by an app whose terminal doesn't answer programs asking about their status itself.
@@ -177,10 +193,10 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     }
     static var shellName: String { Path.name(shell) }
 
-    static func environment(marks: Bool = false) -> [String: String] {
+    static func environment(key: String? = nil) -> [String: String] {
         var all = ProcessInfo.processInfo.environment
         // Belonging to whatever started Umbra, not to a new terminal.
-        for name in ["TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "STY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "UMBRA_HOME", "UMBRA_SHELL", "UMBRA_ZDOTDIR"] { all[name] = nil }
+        for name in ["UMBRA_KEY", "TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "STY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "UMBRA_HOME", "UMBRA_SHELL", "UMBRA_ZDOTDIR"] { all[name] = nil }
         all["TERM"] = "xterm-256color"
         all["COLORTERM"] = "truecolor"
         all["TERM_PROGRAM"] = "Umbra"
@@ -192,7 +208,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             all["LANG"] = "C.UTF-8"
             #endif
         }
-        return marks ? ShellHook.environment(for: shell, all) : all
+        return key.map { ShellHook.environment(for: shell, all, key: $0) } ?? all
     }
 
     /// Starts it, or starts it again once it has ended.
@@ -205,6 +221,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         problem = nil
         started = Date()
         // A command there went on without us.
+        if !again { (key, typed, said, saysCommands) = (nil, nil, (nil, nil), false) }
         if !again { (hasMarks, showsPrompt, command, programStatus, workingSince, busySince, hasRested) = (false, false, nil, nil, nil, nil, false) }
         retry += 1
         link = lasting.map { _ in Link(showsWords: !again) }
@@ -219,7 +236,9 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
                 argv = try lasting.map { try SSH.lasting(target, $0) } ?? SSH.shell(target, command: command)
                 folder = Folder.home
             }
-            let pty = try Pty(argv, environment: Self.environment(marks: marksCommands && program == nil && !isRemote), folder: folder, columns: grid.columns, rows: grid.rows)
+            let own = marksCommands && program == nil && !isRemote ? String(UInt64.random(in: 1...(.max))) : nil
+            if own != nil { key = own }
+            let pty = try Pty(argv, environment: Self.environment(key: own), folder: folder, columns: grid.columns, rows: grid.rows)
             self.pty = pty
             pty.start { [weak self] in self?.arrive($0) } exit: { [weak self] in self?.finish($0) }
         } catch {
@@ -352,7 +371,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         if !link.isAttached, pty?.hidesTyping == true || link.showsWords && ![nil, 10].contains(link.words.last) { pty?.send(data) } else if link.isReady { pty?.send(Lasting.keys(data)) } else { self.link!.typed += data }
     }
 
-    private func receive(_ data: Data) {
+    func receive(_ data: Data) {
         received += data.count
         newlines += data.reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
         lastOutput = Date()
@@ -402,12 +421,23 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         case .commandStarted:
             hasMarks = true
             (command, caught, busySince) = (ShellCommand(), Data(), nil)
+            command!.text = typed
+            typed = nil
+            ran(command!)
             changed()
         // An empty line at the prompt also says it ended.
         case .commandEnded(let code):
             guard isInCommand else { return }
             endCommand(code)
             happened(.ended(code, seconds: command!.seconds))
+        case .said(let words):
+            // Only at a prompt, before anything here could print one of its own.
+            if key == nil, words.command == nil, isRemote, isSetUp { key = words.key }
+            guard words.key == key else { typed = nil; return }
+            saysCommands = true
+            if let command = words.command { typed = command.isEmpty ? nil : command } else {
+                said = (words.folder.flatMap { $0.hasPrefix("/") ? Safety.plain($0, most: 1000) : nil }, words.branch.flatMap { $0.isEmpty ? nil : Safety.line($0, most: 100) })
+            }
         case .prompt:
             showsPrompt = true
             // Another shell inside this one, such as over SSH. The command goes on, but there's no telling where it ends.
@@ -427,6 +457,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         command?.ended = Date()
         command?.code = code
         commandsEnded += 1
+        ran(command!)
         // Only what ran since it was typed.
         if let index = notes.steps.firstIndex(where: { $0.status == .running }), command!.started >= lastSent {
             notes.steps[index].status = .ran
@@ -530,7 +561,14 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     public var isRunning: Bool { pty != nil }
     /// A program you'd lose by closing this.
     public var isBusy: Bool { pty.map { isRemote || program != nil || $0.isAtPrompt == false } ?? false }
-    var folder: String? { if case .local(let start) = place { pty?.folder ?? start } else { nil } }
+    var folder: String? { if case .local(let start) = place { folderNow ?? lastFolder ?? start } else { nil } }
+    func keepFolder() { if !isRemote, let now = folderNow { lastFolder = now } }
+    /// Until its first words, the shell may still be in Umbra's own folder.
+    private var folderNow: String? { lastOutput == .distantPast ? nil : pty?.folder }
+    /// Also on another computer, if its shell says.
+    var whereabouts: (folder: String?, branch: String?) { isRemote ? said : (folder, nil) }
+    /// Something an AI started, rather than you.
+    var isAIsCommand: Bool { notes.steps.contains { $0.status == .running && $0.byAI } }
 
     /// For session restore.
     var restored: Place { if case .local = place { .local(folder: folder) } else { place } }
@@ -549,6 +587,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// Another computer whose shell doesn't say where commands start and end yet.
     /// Also in bash on this computer, where a ~/.bashrc that sets PROMPT_COMMAND drops Umbra's part. The Mac's own bash is too old.
     public var canSetUp: Bool {
+        // Set up by an older Umbra, it doesn't say what's typed. Set up by another, it isn't trusted yet.
+        if isRunning, hasMarks, isRemote, wantsCommands, !saysCommands { return true }
         guard isRunning, !hasMarks else { return false }
         #if os(macOS)
         return isRemote

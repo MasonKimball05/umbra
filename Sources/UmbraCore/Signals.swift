@@ -3,11 +3,27 @@ import Foundation
 /// What a shell or program says about itself in between its output. Anything that can print can send these, so they only ever inform.
 enum Signal: Equatable {
     case prompt, commandStarted, commandEnded(Int32?)
+    /// What Umbra's own script adds to those. It comes just before the signal it's in.
+    case said(ShellWords)
     case bell
     case message(String)
     case status(ProgramStatus)
     /// A program asks whether this terminal takes its status, ending its question this way.
     case statusQuestion(ending: String)
+}
+
+/// Where a shell is, or what was typed. `key` is the shell's own, which text that's only printed can't know.
+struct ShellWords: Equatable {
+    var key: String, folder: String?, branch: String?, command: String?
+
+    init(key: String, folder: String? = nil, branch: String? = nil, command: String? = nil) { (self.key, self.folder, self.branch, self.command) = (key, folder, branch, command) }
+
+    init?(_ words: [Substring]) {
+        var fields: [Substring: String] = [:]
+        for word in words.dropFirst() { if let equal = word.firstIndex(of: "=") { fields[word[..<equal]] = String(word[word.index(after: equal)...]).removingPercentEncoding ?? "" } }
+        guard let key = fields["umbra"], !key.isEmpty else { return nil }
+        self.init(key: key, folder: fields["dir"], branch: fields["branch"], command: fields["cmd"])
+    }
 }
 
 /// A program such as Claude Code saying how it's doing (the Program Status Protocol, OSC 7501).
@@ -42,7 +58,7 @@ struct SignalReader {
     private enum Place { case text, escape, command, commandEscape, other, otherEscape }
     private var place = Place.text
     private var held: [UInt8] = []
-    private static let most = 4096
+    private static let most = 16384
 
     /// Each signal, with how many bytes come before its end.
     mutating func read(_ data: Data) -> [(end: Int, signal: Signal)] {
@@ -62,7 +78,7 @@ struct SignalReader {
                     }
                 case .command:
                     switch byte {
-                    case 7: place = .text; if let signal = Self.signal(held, "\u{7}") { found.append((index + 1, signal)) }
+                    case 7: place = .text; found += Self.signals(held, "\u{7}").map { (index + 1, $0) }
                     case 0x1b: place = .commandEscape
                     case 0x18, 0x1a: place = .text
                     default: if held.count <= Self.most { held.append(byte) }
@@ -70,7 +86,7 @@ struct SignalReader {
                 case .commandEscape:
                     if byte == 0x5c {
                         place = .text
-                        if let signal = Self.signal(held, "\u{1b}\\") { found.append((index + 1, signal)) }
+                        found += Self.signals(held, "\u{1b}\\").map { (index + 1, $0) }
                     } else { place = byte == 0x5d ? .command : byte == 0x1b ? .escape : .text; held.removeAll(keepingCapacity: true) }
                 case .other: if byte == 0x1b { place = .otherEscape } else if byte == 0x18 || byte == 0x1a { place = .text }
                 case .otherEscape: place = byte == 0x5c ? .text : byte == 0x1b ? .otherEscape : .other
@@ -78,6 +94,12 @@ struct SignalReader {
             }
         }
         return found
+    }
+
+    private static func signals(_ held: [UInt8], _ ending: String) -> [Signal] {
+        guard let one = signal(held, ending) else { return [] }
+        guard one == .prompt || one == .commandStarted, let words = ShellWords(String(decoding: held, as: UTF8.self).split(separator: ";", omittingEmptySubsequences: false).dropFirst().map { $0 }) else { return [one] }
+        return [.said(words), one]
     }
 
     private static func signal(_ held: [UInt8], _ ending: String) -> Signal? {
@@ -120,6 +142,8 @@ public struct ShellCommand: Equatable, Sendable {
     public internal(set) var ended: Date?
     /// What the shell says it gave back; 0 is success.
     public internal(set) var code: Int32?
+    /// As you typed it, from a shell that says. It can hold a secret.
+    var text: String?
     var seconds: Double { (ended ?? Date()).timeIntervalSince(started) }
 
     /// “failed (code 1) after 12 s”

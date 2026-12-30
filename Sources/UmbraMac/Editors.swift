@@ -154,6 +154,17 @@ struct SettingsView: View {
             Toggle("Mark each command as worked or failed", isOn: settings.marksCommands)
             Text("Marks start in new tabs, in zsh and bash. Over SSH, choose Shell > Set Up Command Marks once for each computer.").font(.caption).foregroundStyle(.secondary)
         }
+        Section("Command history") {
+            Toggle("Keep a history of the commands I run", isOn: settings.keepsHistory)
+            Text(Workspace.historyWords).font(.caption).foregroundStyle(.secondary)
+            HStack { Spacer(); Button("Show History…") { model.showHistory() }; Button("Clear…") { model.workspace.clearHistory() }.disabled(model.workspace.history.all.isEmpty) }
+        }
+        Section("Drop-down terminal") {
+            Picker("Show it from any app with", selection: settings.dropDownKey) { ForEach(DropDownKey.allCases, id: \.self) { Text($0.name).tag($0) } }
+            if model.isDropKeyTaken { Text("Another app has that key. Choose a different one.").foregroundStyle(.red) }
+            Text("A terminal of its own that comes over whatever you're doing, while Umbra is open. The same key hides it, and it goes on running.").font(.caption).foregroundStyle(.secondary)
+            HStack { Spacer(); Button("Show It Now") { model.showDropDown(true) } }
+        }
         if !model.workspace.canLast.isEmpty {
             Section("Terminals on other devices") {
                 Text("Keep them running if the connection drops or Umbra quits:")

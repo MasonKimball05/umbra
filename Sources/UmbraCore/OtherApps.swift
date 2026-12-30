@@ -12,6 +12,7 @@ enum UmbraLink: Equatable, Sendable {
     case tab(id: String)
     case snippet(id: String)
     case suggest(text: String, from: String, folder: String)
+    case dropDown
 
     static let scheme = "umbra"
 
@@ -33,6 +34,7 @@ enum UmbraLink: Equatable, Sendable {
         case "tab" where !value("id").isEmpty: self = .tab(id: value("id"))
         case "snippet" where !value("id").isEmpty: self = .snippet(id: value("id"))
         case "suggest" where !value("text").isEmpty: self = .suggest(text: value("text"), from: value("from"), folder: folder)
+        case "drop-down": self = .dropDown
         default: return nil
         }
     }
@@ -117,6 +119,9 @@ extension Workspace {
     // MARK: Links from other apps
 
     /// From another app. One that comes as Umbra starts waits until it's ready.
+    /// Whether it's for the drop-down terminal, which leaves the window where it is.
+    public static func isDropDown(link: String) -> Bool { UmbraLink(link) == .dropDown }
+
     public func follow(link text: String) {
         guard isOpen else { waitingLinks.append(text); return }
         guard let link = UmbraLink(text) else {
@@ -157,9 +162,10 @@ extension Workspace {
             guard let set = sets.first(where: { $0.id == id }) ?? sets.first(where: { !name.isEmpty && Self.same($0.name, name) }) else { return missing("workspace", name) }
             if set.commands.isEmpty { open(set) } else { mayRun("Open the workspace “\(set.name)”?", set.commands) { [weak self] in self?.open(set) } }
         case .tab(let id):
-            if let session = session(linked: id) { focus(session.id) } else { window?.tell("That terminal is closed", "The link from the other app is old.") }
+            if let session = session(linked: id) { go(to: session.id) } else { window?.tell("That terminal is closed", "The link from the other app is old.") }
         case .snippet(let id): show(snippet: id)
         case .suggest(let text, let from, let folder): suggest(text, from: from, folder: folder)
+        case .dropDown: window?.showDropDown(window?.isDropDownInFront != true)
         }
     }
 

@@ -28,7 +28,7 @@ struct MainView: View {
                     }
                 case .hop:
                     VStack(spacing: 0) {
-                        HopBar(showsWords: model.isWordy(room.size.width)).frame(height: 50)
+                        HopBar(showsWords: model.isWordy(room.size.width), width: room.size.width).frame(height: 50)
                         content(shared).padding([.horizontal, .bottom], gap + 2)
                     }.overlay(alignment: .top) { Island(room: room.size) }.zIndex(1)
                 }
@@ -131,6 +131,9 @@ struct TabMenu: View {
         if index > 0 { Button(isDown ? "Move Up" : "Move Left") { workspace.move(from: index, to: index - 1) } }
         if index < workspace.tabs.count - 1 { Button(isDown ? "Move Down" : "Move Right") { workspace.move(from: index, to: index + 1) } }
         Button("Close Tab") { workspace.close(tab: index) }
+        Divider()
+        Button("Reopen Closed Tab") { workspace.reopenTab() }.disabled(!workspace.canReopen)
+        Button("All Terminals…") { model.showOverview() }
     }
 
     private func rename(_ session: Session) { Ask.text("Rename tab", "Leave it empty to go back to its own name.", session.customTitle) { session.customTitle = $0.trimmingCharacters(in: .whitespaces) } }
@@ -150,7 +153,9 @@ struct TabStrip: View {
                 IconButton(name: "magnifyingglass", help: "Search or connect (⇧⌘P)") { model.showsPalette = true }
                 IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }
                 IconButton(name: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
+                IconButton(name: "rectangle.stack", help: "All terminals (⇧⌘M)") { model.showOverview() }
                 UpdateButton()
+                NextButton()
             }
             ScrollViewReader { scroll in
                 let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in item(index, tab).id(tab.id) } }
@@ -278,7 +283,7 @@ struct TerminalFrame: View {
         .background((session.isShared ? theme.background.mixed(theme.ai, session.mode == .run ? 0.2 : 0.1) : theme.background).color)
     }
 
-    private struct Holder: NSViewRepresentable {
+    struct Holder: NSViewRepresentable {
         let pane: TerminalPane
         let focused: () -> Void
 
@@ -381,7 +386,7 @@ struct ActionRows: View {
 }
 
 extension Workspace.Action {
-    private static let own = ["New Tab": "plus", "Split Side by Side": "square.split.2x1", "Split Top and Bottom": "square.split.1x2", "Find in Terminal": "magnifyingglass", "Close Terminal": "xmark", "New Host": "network", "New Snippet": "text.badge.plus", "Settings": "gearshape", "Hide Sidebar": "sidebar.left", "Show Sidebar": "sidebar.left"]
+    private static let own = ["New Tab": "plus", "Split Side by Side": "square.split.2x1", "Split Top and Bottom": "square.split.1x2", "Find in Terminal": "magnifyingglass", "Close Terminal": "xmark", "New Host": "network", "New Snippet": "text.badge.plus", "Settings": "gearshape", "Reopen Closed Tab": "arrow.uturn.backward", "Command History": "clock.arrow.circlepath", "Hide Sidebar": "sidebar.left", "Show Sidebar": "sidebar.left"]
     var icon: String {
         switch kind {
         case .command: Self.own[title] ?? "command"; case .tab: "terminal"; case .host: "network"; case .files: "folder"; case .snippet: "text.cursor"; case .look: "paintpalette"; case .ai: "sparkles"; case .web: "globe"; case .tabs: "square.stack"

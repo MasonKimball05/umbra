@@ -21,6 +21,16 @@ public enum Safety {
         return text.replacing(inAddress) { "\($0.output.1)[hidden]\($0.output.3)" }
     }
 
+    nonisolated(unsafe) private static let options: [Regex<(Substring, Substring, Substring)>] = [
+        #"(?i)(\s--?[a-z0-9-]*(?:password|passwd|passphrase|secret|token|api-?key|access-?key|credentials?)[a-z0-9-]*\s+)("[^"]*"|'[^']*'|[^\s-]\S*)"#,
+        #"(\b(?:curl|wget|http|https)\b.*?\s(?:-u|--user|--proxy-user)[ =]?["']?[^\s:"']+:)([^\s"']+)"#,
+        #"(\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\b.*?\s-p)([^\s]+)"#,
+        #"(\bsshpass\s+-p\s+)("[^"]*"|'[^']*'|\S+)"#,
+    ].map { try! Regex($0, as: (Substring, Substring, Substring).self) }
+
+    /// The same for something you typed, where a secret often follows an option.
+    static func hideInCommand(_ command: String) -> String { options.reduce(hideSecrets(command)) { $0.replacing($1) { $0.output.2.hasPrefix("$") || $0.output.2.hasPrefix("\"$") ? String($0.output.0) : "\($0.output.1)[hidden]" } } }
+
     /// One visible line. Anything else could run more, or other, than what's shown.
     public static func checkCommand(_ text: String) throws -> String {
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines)

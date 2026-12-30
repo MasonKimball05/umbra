@@ -27,12 +27,18 @@ typealias Layout = UmbraCore.Layout
     @Published private var systemIsDark = AppModel.isDark
     var openSettings: () -> Void = {}
     var close: () -> Void = {}
+    /// The main window, to the front.
+    var bring: () -> Void = {}
+    private(set) lazy var dropDown = DropDown(self)
+    private var dropKey: HotKey?, dropChoice = DropDownKey.off
+    /// Another app has the key you chose.
+    private(set) var isDropKeyTaken = false
     private var views: [String: TerminalPane] = [:]
     private var editors: [ObjectIdentifier: TextPane] = [:]
     private var lastFocus = ""
     private var watcher: NSObjectProtocol?
     private(set) lazy var pages = Pages(self)
-    private lazy var alerts = Alerts { [weak self] in self?.workspace.focus($0); NSApp.activate(); self?.focusTerminal() }
+    private lazy var alerts = Alerts { [weak self] in self?.workspace.go(to: $0) }
 
     init(_ workspace: Workspace) {
         self.workspace = workspace
@@ -77,6 +83,7 @@ typealias Layout = UmbraCore.Layout
         let open = Set(workspace.tabs.compactMap { $0.document.map { ObjectIdentifier($0) } })
         for id in editors.keys where !open.contains(id) { editors.removeValue(forKey: id) }
         restyle()
+        useDropKey()
         let focus = workspace.session?.id ?? workspace.document.map { "\($0.path) \($0.reading)" } ?? ""
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
     }
@@ -117,7 +124,7 @@ typealias Layout = UmbraCore.Layout
     /// From the start, so a press on an alert finds its way here.
     func beginAlerts() { _ = alerts }
     /// Whether the bar beside the island has room for words. An update's button needs some of it.
-    func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.topButton == nil ? 0 : 60) }
+    func isWordy(_ width: CGFloat) -> Bool { width >= CGFloat(Look.wordyBar) + (workspace.updater.topButton == nil ? 0 : 60) + (workspace.nextButton == nil ? 0 : CGFloat(Look.wordyNext)) }
     func open(_ page: String) {
         guard let there = URL(string: workspace.address(for: page)) else { return }
         // If Eclipse has gone meanwhile, the browser still does.
@@ -136,6 +143,21 @@ typealias Layout = UmbraCore.Layout
     func showFeedback(crashed: Bool) { pages.show(crashed ? FeedbackPage.afterCrash : FeedbackPage.title, NSSize(width: 560, height: 430), FeedbackPage(hasCrashed: crashed, details: workspace.details)) }
 
     func showWebApps() { pages.show(WebAppsPage.title, NSSize(width: 560, height: 520), WebAppsPage()) }
+    func showOverview() { pages.show(OverviewPage.title, NSSize(width: 620, height: 500), OverviewPage()); workspace.readBranches() }
+    var showsOverview: Bool { pages.isShown(OverviewPage.title) }
+    func showHistory() { pages.show(HistoryPage.title, NSSize(width: 720, height: 540), HistoryPage()) }
+    func comeForward() { bring(); focusTerminal() }
+    func showDropDown(_ isShown: Bool) { if isShown { dropDown.show() } else { dropDown.hide() } }
+    var isDropDownInFront: Bool { dropDown.isInFront }
+    private func useDropKey() {
+        let wanted = workspace.settings.dropDownKey
+        guard wanted != dropChoice else { return }
+        dropChoice = wanted
+        // The old one has to go first.
+        dropKey = nil
+        dropKey = HotKey(wanted) { [weak self] in self?.dropDown.toggle() }
+        isDropKeyTaken = wanted != .off && dropKey == nil
+    }
     func showRuns() { pages.show(RunsPage.title, NSSize(width: 900, height: 560), RunsPage()) }
     func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) { Ask.text(title, words, start, then: then) }
 
@@ -175,7 +197,9 @@ typealias Layout = UmbraCore.Layout
     }
 
     func show(_ alert: NSAlert, _ then: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
-        guard let window = NSApp.windows.first(where: { $0.title == "Umbra" && $0.isVisible }) else { return then(alert.runModal()) }
+        // Over the window you're in, or it could be hidden behind it.
+        let history = NSApp.keyWindow.flatMap { $0.title == HistoryPage.title ? $0 : nil }
+        guard let window = history ?? NSApp.windows.first(where: { $0.title == "Umbra" && $0.isVisible }) else { return then(alert.runModal()) }
         alert.beginSheetModal(for: window) { answer in MainActor.assumeIsolated { then(answer) } }
     }
 }

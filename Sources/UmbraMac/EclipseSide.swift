@@ -60,6 +60,8 @@ struct EclipseSide: View {
                 }.frame(maxWidth: .infinity)
             }
             UpdateButton(showsWords: false)
+            NextButton(showsWords: false)
+            IconButton(name: "rectangle.stack", help: "All terminals (⇧⌘M)") { model.showOverview() }
             TerminalButtons(isDown: true)
             SendButton(showsWords: false)
             IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }

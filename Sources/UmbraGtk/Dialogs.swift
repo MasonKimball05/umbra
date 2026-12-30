@@ -185,6 +185,15 @@ import UmbraCore
         check("Reopen tabs when Umbra opens", now.restoresTabs) { workspace.settings.restoresTabs = $0 }
         check("Mark each command as worked or failed", now.marksCommands) { workspace.settings.marksCommands = $0 }
         add(label("Marks start in new tabs, in bash and zsh. Over SSH, search for “Set Up Command Marks” once for each computer.", "muted", "detail", wraps: true), to: all)
+        add(label("Command history", "title"), to: all)
+        check("Keep a history of the commands I run", now.keepsHistory) { workspace.settings.keepsHistory = $0 }
+        add(label(Workspace.historyWords, "muted", "detail", wraps: true), to: all)
+        add(row(8, grows(row()), button("Show History…", "plain", "compact") { [unowned owner] in owner.showHistory() }, button("Clear…", "plain", "compact") { workspace.clearHistory() }), to: all)
+        add(label("Drop-down terminal", "title"), to: all)
+        add(label("A terminal of its own that comes over whatever you're doing. Ubuntu lets no app take a key for itself, so give it one there: open Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, and add one with this command. The same key hides it.", "muted", "detail", wraps: true), to: all)
+        let drop = "umbra umbra://drop-down", copyDrop = button("Copy", "plain", "compact") { [window] in copyText(drop, from: window) }
+        gtk_widget_set_valign(copyDrop, GTK_ALIGN_CENTER)
+        add(row(8, grows(styled(label(drop, "code", "detail", selectable: true), "command")), copyDrop, button("Show It Now", "plain", "compact") { [unowned owner] in owner.showDropDown(true) }), to: all)
         if !workspace.canLast.isEmpty {
             add(label("Terminals on other devices", "title"), to: all)
             add(label("Keep them running if the connection drops or Umbra quits:", "muted"), to: all)

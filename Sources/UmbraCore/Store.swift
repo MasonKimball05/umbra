@@ -66,6 +66,12 @@ public enum AppIcon: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// A few that other apps seldom use.
+public enum DropDownKey: String, Codable, CaseIterable, Sendable {
+    case off, optionGrave, controlGrave, controlOptionT, f12
+    public var name: String { switch self { case .off: "Off"; case .optionGrave: "⌥`"; case .controlGrave: "⌃`"; case .controlOptionT: "⌃⌥T"; case .f12: "F12" } }
+}
+
 public struct Preferences: Codable, Equatable, Sendable {
     public enum Appearance: String, Codable, CaseIterable, Sendable { case system, dark, light }
     public var appearance = Appearance.system
@@ -88,6 +94,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var longCommand = 10
     /// The devices and hosts whose terminals outlast the connection, by address.
     public var lasting: [String] = []
+    /// The devices and hosts you've set up command marks on, by address.
+    var setUp: [String] = []
     /// A version you didn't want.
     public var skippedUpdate = ""
     /// Web pages go to Eclipse rather than your usual browser.
@@ -98,6 +106,10 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var alertsInHop = false
     /// Hop may know your snippets' names, never what's in them.
     public var snippetsInHop = false
+    /// Commands you run are kept, to find again.
+    public var keepsHistory = false
+    /// The key that shows the drop-down terminal from any app, on the Mac.
+    public var dropDownKey = DropDownKey.off
 
     public init() {}
 
@@ -121,11 +133,14 @@ public struct Preferences: Codable, Equatable, Sendable {
         tellsWhenNeeded = value(.tellsWhenNeeded, tellsWhenNeeded)
         longCommand = min(3600, max(1, value(.longCommand, longCommand)))
         lasting = value(.lasting, lasting)
+        setUp = value(.setUp, setUp)
         skippedUpdate = value(.skippedUpdate, skippedUpdate)
         pagesInEclipse = value(.pagesInEclipse, pagesInEclipse)
         eclipseSpace = value(.eclipseSpace, eclipseSpace)
         alertsInHop = value(.alertsInHop, alertsInHop)
         snippetsInHop = value(.snippetsInHop, snippetsInHop)
+        keepsHistory = value(.keepsHistory, keepsHistory)
+        dropDownKey = value(.dropDownKey, dropDownKey)
     }
 
     /// The choices for `longCommand`.

@@ -20,7 +20,7 @@ import UmbraCore
     private var showsNotes = true { didSet { workspaceChanged() } }
     /// Steps opened to read in full.
     private var opened: Set<String> = []
-    private var shareButtons: [Widget] = [], splitButtons: [Widget] = [], sendButtons: [Widget] = [], updateButtons: [(button: Widget, words: Widget)] = []
+    private var shareButtons: [Widget] = [], splitButtons: [Widget] = [], sendButtons: [Widget] = [], updateButtons: [(button: Widget, words: Widget)] = [], nextButtons: [(button: Widget, words: Widget)] = [], shortNexts: [Widget] = []
     /// A frame for each layout, round the same terminals.
     private let umbraSide: Widget, eclipseSide: Widget, rail: Widget, umbraTop: Widget, hopTop: Widget, railToggle: Widget
     /// What the hidden sidebar held, and words that go when there's no room for them.
@@ -38,7 +38,7 @@ import UmbraCore
     /// Where Settings is, or was last.
     var settingsPage = SettingsPage.appearance
     private let updateBar: UpdateStatus
-    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?
+    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, dropDown: DropDown?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
 
@@ -56,7 +56,7 @@ import UmbraCore
         gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), OpaquePointer(css), 800)
 
         var act: (@MainActor (AppWindow) -> Void) -> Void = { _ in }
-        var splits: [Widget] = [], shares: [Widget] = [], sends: [Widget] = [], updates: [(button: Widget, words: Widget)] = []
+        var splits: [Widget] = [], shares: [Widget] = [], sends: [Widget] = [], updates: [(button: Widget, words: Widget)] = [], nexts: [(button: Widget, words: Widget)] = []
         func image(_ name: String) -> Widget { gtk_image_new_from_icon_name(name)! }
         /// Splitting and sharing, for the terminal you're in. Returns their words.
         func terminalButtons(_ box: Widget) -> [Widget] {
@@ -89,10 +89,21 @@ import UmbraCore
             updates.append(one)
             return one.button
         }
+        /// There only when a terminal wants you.
+        func nextButton() -> Widget {
+            let one = worded(image("preferences-system-notifications-symbolic"), "Next for You", "\(Workspace.nextHelp) (Ctrl+Shift+J)") { _ in act { $0.workspace.goToNext() } }
+            _ = styled(one.button, "next")
+            gtk_widget_set_halign(gtk_widget_get_first_child(one.button), GTK_ALIGN_CENTER)
+            gtk_widget_set_visible(one.button, 0)
+            nexts.append(one)
+            return one.button
+        }
+        func allButton() -> (button: Widget, words: Widget) { worded(image("view-list-symbolic"), "All Terminals", "What each is doing, and where (Ctrl+Shift+M)") { _ in act { $0.showOverview() } } }
+        func historyButton() -> (button: Widget, words: Widget) { worded(image("document-open-recent-symbolic"), "Command History", "Find a command and run it again (Ctrl+Shift+Y)") { _ in act { $0.showHistory() } } }
         /// The foot of a sidebar.
         func foot() -> Widget {
-            let all = column(0, styled(pads(row(), 8, 6), "rule"), pads(updateButton(), 4, 3))
-            for one in [filesButton(), webButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
+            let all = column(0, styled(pads(row(), 8, 6), "rule"), pads(updateButton(), 4, 3), pads(nextButton(), 4, 3))
+            for one in [allButton(), historyButton(), filesButton(), webButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
             gtk_widget_set_margin_start(all, 6); gtk_widget_set_margin_end(all, 6); gtk_widget_set_margin_bottom(all, 8)
             return all
         }
@@ -108,7 +119,7 @@ import UmbraCore
         gtk_widget_set_visible(none, 0)
         gtk_window_set_titlebar(the(window), none)
         doorToggle = toggle("Show the sidebar (F9)")
-        doors = row(2, doorToggle, icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, settingsButton(), updateButton())
+        doors = row(2, doorToggle, icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, settingsButton(), icon("view-list-symbolic", "All terminals (Ctrl+Shift+M)") { act { $0.showOverview() } }, updateButton(), nextButton())
         gtk_widget_set_margin_start(doors, 6)
         let topActions = row(2)
         topWords = terminalButtons(topActions)
@@ -155,10 +166,13 @@ import UmbraCore
         let railMiddle = column(6, railTabs, icon("list-add-symbolic", "New tab (Ctrl+Shift+T)") { act { $0.workspace.newTab() } }, railRule, railPlaces)
         let railActions = column(6), railTheme = themeButton()
         add(updateButton(), to: railActions)
+        add(nextButton(), to: railActions)
+        add(icon("view-list-symbolic", "All terminals (Ctrl+Shift+M)") { act { $0.showOverview() } }, to: railActions)
         let railWords = terminalButtons(railActions), railSend = sendButton()
         gtk_widget_set_halign(railSend.button, GTK_ALIGN_CENTER)
         add(railSend.button, to: railActions)
         hide(railWords + [railSend.words, railTheme.words, updates.last!.words])
+        let railNext = nexts.last!.words
         rail = column(6, moves(railHead), icon("system-search-symbolic", "Search or connect (Ctrl+Shift+P)") { act { $0.showPalette() } }, grows(scrolls(railMiddle), across: false, down: true), railActions, icon("folder-symbolic", "Browse files (Ctrl+Shift+E)") { act { $0.workspace.openFiles() } }, railTheme.button, settingsButton(), railToggle)
         gtk_widget_set_margin_bottom(rail, 8)
         for box in [rail, railMiddle] { var child = gtk_widget_get_first_child(box); while let one = child { if one != railMiddle, gtk_widget_get_hexpand(one) == 0, g_type_check_instance_is_a(UnsafeMutableRawPointer(one).assumingMemoryBound(to: GTypeInstance.self), gtk_scrolled_window_get_type()) == 0 { gtk_widget_set_halign(one, GTK_ALIGN_CENTER) }; child = gtk_widget_get_next_sibling(one) } }
@@ -172,6 +186,7 @@ import UmbraCore
         ] { add(one.button, to: box); hopWords.append(one.words) }
         // On this side, which has the most room.
         add(updateButton(), to: left)
+        add(nextButton(), to: left)
         let actions = terminalButtons(right)
         // Splitting is in the tab's menu, by name.
         gtk_box_remove(the(right), splits.removeLast())
@@ -206,6 +221,8 @@ import UmbraCore
         splitButtons = splits
         sendButtons = sends
         updateButtons = updates
+        nextButtons = nexts
+        shortNexts = [railNext, nexts.last!.words]
         gtk_window_set_child(the(window), styled(overlay, "frame"))
         act = { [unowned self] in $0(self) }
         on(window, "notify::default-width") { [weak self] in self?.resized(nil) }
@@ -222,8 +239,7 @@ import UmbraCore
             let session = String(cString: about!)
             MainActor.assumeIsolated {
                 let window = Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue()
-                window.workspace.focus(session)
-                window.present()
+                window.workspace.go(to: session)
             }
         }, Unmanaged.passUnretained(self).toOpaque())
         on(window, "notify::is-active") { [weak self] in if let self, !isGone { workspace.looked() } }
@@ -263,6 +279,14 @@ import UmbraCore
                 umbra_call(one.button, updater.topButton ?? "Update")
             }
         }
+        let next = workspace.nextButton
+        when("next", next ?? "") {
+            for one in nextButtons {
+                gtk_widget_set_visible(one.button, next == nil ? 0 : 1)
+                if !shortNexts.contains(one.words) { gtk_label_set_text(the(one.words), next ?? "") }
+                umbra_call(one.button, next ?? "Next for You")
+            }
+        }
         gtk_widget_set_visible(updateBar.widget, updater.showsBar ? 1 : 0)
         if updater.showsBar { updateBar.draw(width: width) }
         drawMiddle()
@@ -282,6 +306,8 @@ import UmbraCore
         updatePage?.draw()
         webPage?.draw()
         runsPage?.draw()
+        overviewPage?.draw()
+        historyPage?.draw()
         let focus = workspace.session?.id ?? workspace.document.map { "\($0.path) \($0.place.name)" } ?? ""
         if finder != nil, findsInFile != (editor != nil) { hideFind() }
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
@@ -333,7 +359,9 @@ import UmbraCore
         show(hopTop, layout == .hop)
         show(doors, !shows)
         show(doorToggle, hasRoom)
-        for one in hopWords { show(one, whole >= Look.wordyBar + (workspace.updater.topButton == nil ? 0 : 40)) }
+        for one in hopWords { show(one, whole >= Look.wordyBar + (workspace.updater.topButton == nil ? 0 : 40) + (workspace.nextButton == nil ? 0 : Look.wordyNext)) }
+        // Where there's no room for words, how many there are.
+        for (index, one) in shortNexts.enumerated() { gtk_label_set_text(the(one), index == 1 && whole >= Look.leastNext ? workspace.nextButton ?? "" : "\(workspace.nextCount)") }
         for one in topWords { show(one, whole >= 900) }
         if layout == .hop { placeIsland() }
         show(island, layout == .hop)
@@ -389,7 +417,10 @@ import UmbraCore
         let (back, on) = theme.layout == .eclipse ? ("Move Up", "Move Down") : ("Move Left", "Move Right")
         if index > 0 { items.append(.item(back) { [unowned self] in workspace.move(from: index, to: index - 1) }) }
         if index < workspace.tabs.count - 1 { items.append(.item(on) { [unowned self] in workspace.move(from: index, to: index + 1) }) }
-        return items + [.item("Close Tab") { [unowned self] in workspace.close(tab: index) }]
+        items.append(.item("Close Tab") { [unowned self] in workspace.close(tab: index) })
+        items.append(.line)
+        if workspace.canReopen { items.append(.item("Reopen Closed Tab") { [unowned self] in workspace.reopenTab() }) }
+        return items + [.item("All Terminals…") { [unowned self] in showOverview() }]
     }
 
     private func drawTabs() {
@@ -478,14 +509,18 @@ import UmbraCore
         for id in sessions { panes[id]?.mark(isFocused: tab.focused == id, isAlone: sessions.count == 1, showsNotes: showsNotes) }
     }
 
+    func pane(_ session: Session) -> TerminalPane {
+        let pane = panes[session.id] ?? TerminalPane(session, self)
+        panes[session.id] = pane
+        pane.style(theme, workspace.settings)
+        return pane
+    }
+
     private func build(_ split: Split) -> Widget {
         switch split {
         case .one(let id):
             guard let session = workspace.sessions[id] else { return row() }
-            let pane = panes[id] ?? TerminalPane(session, self)
-            panes[id] = pane
-            pane.style(theme, workspace.settings)
-            return pane.root
+            return pane(session).root
         case .two(let axis, let a, let b):
             let paned = gtk_paned_new(axis == .sideBySide ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL)!
             gtk_paned_set_start_child(the(paned), grows(build(a), down: true))
@@ -832,6 +867,10 @@ import UmbraCore
             case GDK_KEY_l where workspace.canOpenInLoom: workspace.openInLoom()
             case GDK_KEY_b: workspace.showWebApps()
             case GDK_KEY_r: workspace.showRuns()
+            case GDK_KEY_m: showOverview()
+            case GDK_KEY_j: workspace.goToNext()
+            case GDK_KEY_y: showHistory()
+            case GDK_KEY_z: workspace.reopenTab()
             case GDK_KEY_a: if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) }
             case GDK_KEY_o where inTerminal: workspace.copyLastOutput()
             case GDK_KEY_Up where inTerminal: workspace.jump(-1)
@@ -875,7 +914,7 @@ import UmbraCore
     func edit(host: SavedHost?) { HostEditor.show(self, host) }
     func edit(snippet: Snippet?) { SnippetEditor.show(self, snippet) }
     func tell(_ title: String, _ words: String) { ask(window, title, words, ["OK"]) { _ in } }
-    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(window, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
+    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(historyPage.flatMap { gtk_window_is_active(the($0.window)) != 0 ? $0.window : nil } ?? window, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
     func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { ask(window, title, words, buttons, then) }
     func open(_ page: String) { umbra_open(the(window), workspace.address(for: page)) }
     func opens(scheme: String) -> Bool { umbra_takes(scheme) != 0 }
@@ -891,6 +930,16 @@ import UmbraCore
     }
 
     func showWebApps() { if webPage == nil { webPage = WebAppsPage(self) { [weak self] in self?.webPage = nil } }; webPage?.present() }
+    func showOverview() { if overviewPage == nil { overviewPage = OverviewPage(self) { [weak self] in self?.overviewPage = nil } }; overviewPage?.present(); workspace.readBranches() }
+    var showsOverview: Bool { overviewPage != nil }
+    func showHistory() { if historyPage == nil { historyPage = HistoryPage(self) { [weak self] in self?.historyPage = nil } }; historyPage?.present() }
+    func comeForward() { present(); focusTerminal() }
+    func showDropDown(_ isShown: Bool) {
+        guard isShown else { dropDown?.hide(); return }
+        if dropDown == nil { dropDown = DropDown(self) }
+        dropDown?.show()
+    }
+    var isDropDownInFront: Bool { dropDown?.isInFront == true }
     func showRuns() { if runsPage == nil { runsPage = RunsPage(self) { [weak self] in self?.runsPage = nil } }; runsPage?.present() }
 
     func pickFile(saving name: String?, in folder: String, then: @escaping @MainActor (String) -> Void) {
@@ -948,7 +997,10 @@ import UmbraCore
         guard !isGone else { return }
         isGone = true
         workspace.window = nil
-        for page in [updatePage, newsPage, feedbackPage, webPage, runsPage] as [Page?] { page?.close() }
+        for page in [updatePage, newsPage, feedbackPage, webPage, runsPage, overviewPage, historyPage] as [Page?] { page?.close() }
+        // Or it would keep the app open without its window.
+        if let dropDown { dropDown.letGo(); gtk_window_destroy(the(dropDown.window)) }
+        dropDown = nil
         for pane in panes.values { pane.drop() }
         panes = [:]
     }

@@ -53,7 +53,7 @@ public enum Look {
     /// Eclipse's sidebar with only its icons, and Hop's island, open.
     public static let rail = 78, island = 560
     /// In Hop, the buttons beside the island have words in a window at least this wide.
-    public static let wordyBar = 1040
+    public static let wordyBar = 1040, wordyNext = 240, leastNext = 900
     /// The update's bar shows its steps, and more words, in windows at least this wide. While nothing moves there's room sooner.
     public static let stepsUpdate = 980, wordyUpdate = 1120
     /// Below this much room for terminals, the sidebar gives way to the notes.

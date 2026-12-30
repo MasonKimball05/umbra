@@ -26,7 +26,8 @@ Session.answersStatus = true
 on(app, "activate") { show() }
 umbra_on_open(app) { _, link, _ in
     let link = String(cString: link!)
-    MainActor.assumeIsolated { show(); window?.workspace.follow(link: link) }
+    // The drop-down leaves an open window where it is.
+    MainActor.assumeIsolated { if window == nil || !Workspace.isDropDown(link: link) { show() }; window?.workspace.follow(link: link) }
 }
 on(app, "shutdown") { window?.workspace.end() }
 exit(umbra_run(app, CommandLine.argc, CommandLine.unsafeArgv))

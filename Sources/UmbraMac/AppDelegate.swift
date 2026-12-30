@@ -14,6 +14,7 @@ import UmbraCore
         NSSetUncaughtExceptionHandler { Log.add("\($0.name.rawValue): \($0.reason ?? "")") }
         workspace.window = model
         model.openSettings = { [weak self] in self?.showSettings(nil) }
+        model.bring = { [weak self] in self?.window.deminiaturize(nil); self?.window.makeKeyAndOrderFront(nil); NSApp.activate() }
         model.close = { [weak self] in self?.hasAgreed = true; self?.window.close() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Umbra"
@@ -38,14 +39,15 @@ import UmbraCore
     /// Links from other apps, such as Hop.
     func application(_ app: NSApplication, open links: [URL]) {
         for link in links { workspace.follow(link: link.absoluteString) }
-        if window != nil { window.makeKeyAndOrderFront(nil); NSApp.activate() }
+        // The drop-down leaves the window where it is.
+        if window != nil, !links.allSatisfy({ Workspace.isDropDown(link: $0.absoluteString) }) { window.makeKeyAndOrderFront(nil); NSApp.activate() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ note: Notification) { workspace.end() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { mayQuit() }
-    func windowWillClose(_ note: Notification) { if note.object as? NSWindow === window { settingsWindow?.close(); model.pages.closeAll() } }
+    func windowWillClose(_ note: Notification) { if note.object as? NSWindow === window { settingsWindow?.close(); model.pages.closeAll(); model.showDropDown(false) } }
     func applicationDidBecomeActive(_ note: Notification) { workspace.looked() }
     func windowDidMiniaturize(_ note: Notification) { model.isMinimized = true }
     func windowDidDeminiaturize(_ note: Notification) { model.isMinimized = false; workspace.looked() }
@@ -94,12 +96,14 @@ import UmbraCore
         ])
         add("Shell", [
             item("New Tab", #selector(newTab), "t"),
+            item("Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]),
             item("Split Side by Side", #selector(splitSide), "d"),
             item("Split Top and Bottom", #selector(splitStacked), "d", [.command, .shift]), .separator(),
             item("Browse Files", #selector(browseFiles), "e", [.command, .shift]),
             item("Save File", #selector(saveFile), "s"), .separator(),
             item("Web Apps on Your Devices…", #selector(showWebApps), "b", [.command, .shift]),
-            item("Run on Several Devices…", #selector(showRuns), "r", [.command, .shift]), .separator(),
+            item("Run on Several Devices…", #selector(showRuns), "r", [.command, .shift]),
+            item("Command History…", #selector(showHistory), "y", [.command, .shift]), .separator(),
             item("Ask Claude in Hop", #selector(askHop), "h", [.command, .shift]),
             item("Open in Loom", #selector(openInLoom), "l", [.command, .shift]),
             item("Show Errors in Loom", #selector(showErrors), ""), .separator(),
@@ -130,6 +134,9 @@ import UmbraCore
         ])
         add("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), .separator(),
+            item("All Terminals…", #selector(showOverview), "m", [.command, .shift]),
+            item("Next One That Needs Me", #selector(goToNext), "j", [.command, .shift]),
+            item("Drop-Down Terminal", #selector(toggleDropDown)), .separator(),
             item("Next Tab", #selector(nextTab), "]", [.command, .shift]), item("Previous Tab", #selector(previousTab), "[", [.command, .shift]),
             item("Next Split", #selector(nextSplit), right, [.command, .option]), item("Previous Split", #selector(previousSplit), left, [.command, .option]), .separator(),
         ] + (1...9).map { item($0 == 9 ? "Last Tab" : "Tab \($0)", #selector(goToTab), String($0), tag: $0) })
@@ -145,8 +152,12 @@ import UmbraCore
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let session = workspace.session
+        // The drop-down isn't one of your tabs.
+        let session = model.isDropDownInFront ? nil : workspace.session
         switch item.action {
+        case #selector(reopenTab): return workspace.canReopen
+        case #selector(goToNext): return workspace.nextButton != nil
+        case #selector(toggleDropDown): item.state = model.dropDown.isShown ? .on : .off
         case #selector(setUpMarks): return session?.canSetUp == true
         case #selector(copyLastOutput), #selector(previousCommand), #selector(nextCommand), #selector(clear), #selector(splitSide), #selector(splitStacked): return session != nil
         case #selector(find), #selector(findNext), #selector(findPrevious): return session != nil || workspace.document?.isOpen == true
@@ -169,7 +180,12 @@ import UmbraCore
     @objc func backUp() { workspace.backUp() }
     @objc func restoreBackup() { workspace.restoreBackup() }
     @objc func openGitHub() { model.open("https://github.com/MasonKimball05/umbra") }
-    @objc func newTab() { workspace.newTab(); model.focusTerminal() }
+    @objc func newTab() { workspace.newTab(); if model.isDropDownInFront { model.comeForward() } else { model.focusTerminal() } }
+    @objc func reopenTab() { workspace.reopenTab(); model.comeForward() }
+    @objc func showOverview() { model.showOverview() }
+    @objc func showHistory() { model.showHistory() }
+    @objc func goToNext() { workspace.goToNext() }
+    @objc func toggleDropDown() { if model.dropDown.isShown { model.showDropDown(false) } else { model.showDropDown(true) } }
     @objc func splitSide() { workspace.split(.sideBySide); model.focusTerminal() }
     @objc func splitStacked() { workspace.split(.stacked); model.focusTerminal() }
     @objc func browseFiles() { workspace.openFiles() }
@@ -182,8 +198,8 @@ import UmbraCore
     @objc func saveTabs() { workspace.saveSet() }
     @objc func newHost() { model.edit(host: nil) }
     @objc func toggleAI() { if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) } }
-    @objc func closeSession() { if let key = NSApp.keyWindow, key !== window { key.performClose(nil) } else { workspace.close() } }
-    @objc func closeTab() { workspace.close(tab: workspace.selected) }
+    @objc func closeSession() { if model.isDropDownInFront { model.showDropDown(false) } else if let key = NSApp.keyWindow, key !== window { key.performClose(nil) } else { workspace.close() } }
+    @objc func closeTab() { if model.isDropDownInFront { return model.showDropDown(false) }; workspace.close(tab: workspace.selected) }
     @objc func palette() { model.showsPalette.toggle() }
     @objc func toggleSidebar() { workspace.settings.showsSidebar.toggle() }
     @objc func toggleNotes() { model.showsNotes.toggle() }

@@ -13,11 +13,14 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Terminals that keep running** on your other devices when the connection drops or you quit Umbra, if you turn that on.
 - **Alerts** when a long command finishes or fails, or a program such as Claude Code needs you, while you're looking elsewhere. The tab is marked too.
 - **Command marks.** A tick or a cross beside each command shows whether it worked. Jump from one to the next, or copy just the last one's output.
+- **All Terminals** lists every open terminal: what it's doing, its folder and Git branch, and which ones need you. **Next for You** jumps from one to the next.
+- **Command history** you can search by device and folder, then copy or run again. It's off until you turn it on.
+- **Drop-down terminal.** One key brings a terminal over whatever you're doing.
 - **Themes.** 23 of them, dark and light, from the Theme button.
 - **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Loom, and open things in Umbra from any of them.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.6.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+Umbra is new: this is version 0.8.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -42,6 +45,10 @@ The arrow on a tab opens its menu: rename, split, share with AI, move or close. 
 | New tab | ⌘T | Ctrl+Shift+T |
 | Split side by side / stacked | ⌘D / ⇧⌘D | Ctrl+Shift+D / Ctrl+Shift+S |
 | Close | ⌘W | Ctrl+Shift+W |
+| Reopen closed tab | ⇧⌘T | Ctrl+Shift+Z |
+| Next one that needs me | ⇧⌘J | Ctrl+Shift+J |
+| All terminals | ⇧⌘M | Ctrl+Shift+M |
+| Command history | ⇧⌘Y | Ctrl+Shift+Y |
 | Command palette | ⇧⌘P | Ctrl+Shift+P |
 | Find | ⌘F | Ctrl+Shift+F |
 | Previous / next command | ⌘↑ / ⌘↓ | Ctrl+Shift+↑ / Ctrl+Shift+↓ |
@@ -95,6 +102,7 @@ Each part shows only if that app is on the same computer and takes links.
 | `umbra://web?device=mini&port=8090` | A web app there. Without the port, the list of them |
 | `umbra://workspace?name=Morning` | A saved workspace. `id=` works too |
 | `umbra://tab?id=` | A terminal that's open now, by its id in `tabs-open.json` |
+| `umbra://drop-down` | The drop-down terminal, or hides it |
 | `umbra://snippet?id=` | A snippet, to copy or run yourself |
 | `umbra://suggest?text=&from=&folder=` | Commands to look at and run yourself, one on each line (`%0A`) |
 
@@ -111,6 +119,25 @@ Marks work in new tabs with zsh, or bash 4.4 and later. Umbra adds them as the s
 **Over SSH**, the other computer needs a small script. Connect, then search for **Set Up Command Marks**. It asks first, saves `~/.config/umbra/shell.sh` there and adds one line to that computer's `~/.bashrc` and `~/.zshrc`. To undo it, delete that file and that line. On Ubuntu, do the same in a terminal on this computer if your own `~/.bashrc` sets `PROMPT_COMMAND`, as that drops the part Umbra adds.
 
 **Claude Code** tells Umbra by itself when it needs you, from version 2.1.295. For an older one, add `"preferredNotifChannel": "ghostty"` to `~/.claude/settings.json`. That also works for Claude on another computer over SSH.
+
+## Command history
+
+Turn it on in Settings, under **Terminals**, or on the **Command History** page. It works in terminals with command marks. For another device, choose **Set Up Command Marks** in this Umbra, also if you did so before version 0.8.0, then open a new terminal there.
+
+- Umbra keeps the last 2,000 commands you ran, each with its folder, device, time and result. What they printed isn't kept.
+- They're in `history.json` beside Umbra's settings, on this computer. Only your account can read the file. It isn't in your backups, and no AI or other app gets the list.
+- Umbra hides the secrets it recognizes before it saves a command, but it can't catch them all. It leaves out commands that start with a space, that take more than one line, or that an AI ran.
+- Text that a program prints can't add a command to the history. On another device that holds from the first prompt on, so set up only devices you trust.
+- **Run** uses the terminal in front. Umbra asks first if that's another device than before, or if the command could do damage. One with a hidden secret can only be copied.
+
+**Clear** deletes the whole list.
+
+## Drop-down terminal
+
+It's a terminal of its own that hides without stopping. **Move to a Tab** puts it in Umbra's window. Umbra has to be open.
+
+- **Mac:** choose its key in Settings, under **Terminals**.
+- **Ubuntu:** apps can't take a key for themselves there. In Ubuntu's Settings, open **Keyboard** > **View and Customize Shortcuts** > **Custom Shortcuts** and add one with the command `umbra umbra://drop-down`. Ubuntu also decides where the window goes, so it may not be at the top.
 
 ## Terminals that keep running
 
