@@ -559,6 +559,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     public func hangUp() { (ended, isRetrying, made) = ({ _ in }, false, nil); pty?.hangUp() }
 
     public var isRunning: Bool { pty != nil }
+    /// Reopened with your tabs. Its shell starts when you first look at it.
+    public var isUnopened: Bool { pty == nil && exitCode == nil }
     /// A program you'd lose by closing this.
     public var isBusy: Bool { pty.map { isRemote || program != nil || $0.isAtPrompt == false } ?? false }
     var folder: String? { if case .local(let start) = place { folderNow ?? lastFolder ?? start } else { nil } }

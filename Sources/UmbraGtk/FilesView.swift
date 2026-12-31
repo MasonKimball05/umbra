@@ -118,8 +118,8 @@ private func size(_ bytes: UInt64) -> String {
         /// What's chosen, and the one thing to do with it.
         func drawFooter(to name: String?, canCopy: Bool) {
             let count = pane.visible.filter { pane.selection.contains($0.name) }.count
-            gtk_label_set_text(the(footerWords), count > 0 ? "\(count) selected" : "Select files to copy, or double-click one to open it")
-            gtk_label_set_text(the(copyWords), name.map { "Copy to \($0)" } ?? "Choose where to copy")
+            gtk_label_set_text(the(footerWords), count > 0 ? "\(count) selected" : "Select to copy, double-click to open")
+            gtk_label_set_text(the(copyWords), name.map { "Copy to \($0)" } ?? "Copy to…")
             gtk_widget_set_sensitive(copyButton, count > 0 && canCopy ? 1 : 0)
         }
 
@@ -190,6 +190,7 @@ private func size(_ bytes: UInt64) -> String {
         private func fill(_ shown: [Entry]) {
             isFilling = true
             entries = shown
+            let focus = gtk_window_get_focus(the(owner.window)), hadFocus = focus.map { $0 == list || gtk_widget_is_ancestor($0, list) != 0 } ?? false
             gtk_list_box_remove_all(the(list))
             let dates = DateFormatter()
             dates.dateStyle = .short
@@ -208,9 +209,12 @@ private func size(_ bytes: UInt64) -> String {
                     return items + [.item("New Folder…") { [unowned self] in newFolder() }]
                 }
                 gtk_list_box_append(the(list), item)
-                if pane.selection.contains(entry.name) { gtk_list_box_select_row(the(list), the(item)) }
                 return item
             }
+            // Left alone, the keyboard's place goes to the first row and picks it, so it could be copied by mistake.
+            if hadFocus { gtk_widget_grab_focus(rows.first ?? list) }
+            gtk_list_box_unselect_all(the(list))
+            for (entry, item) in zip(entries, rows) where pane.selection.contains(entry.name) { gtk_list_box_select_row(the(list), the(item)) }
             isFilling = false
         }
     }

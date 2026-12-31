@@ -3,6 +3,7 @@ import UmbraCore
 
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
+    let isShort: Bool
 
     var body: some View {
         let theme = model.theme, workspace = model.workspace
@@ -19,10 +20,12 @@ struct Sidebar: View {
             }.buttonStyle(.plain).padding(.horizontal, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    PlacesList()
-                }.padding(.horizontal, 6).padding(.bottom, 8)
-            }
-            SideFoot()
+                    PlacesList().padding(.horizontal, 6)
+                    if isShort { SideFoot().padding(.top, 10) }
+                }.padding(.bottom, isShort ? 0 : 8)
+            }.modifier(FadesBelow())
+            SideNews()
+            if !isShort { SideFoot() }
         }
     }
 }

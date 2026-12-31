@@ -7,6 +7,7 @@ struct EclipseSide: View {
     let isRail: Bool
     /// The rail is there because the window is narrow, so there's nothing to open it to.
     let isForced: Bool
+    let isShort: Bool
 
     var body: some View { if isRail { rail } else { full } }
 
@@ -25,22 +26,31 @@ struct EclipseSide: View {
                     Text(model.workspace.settings.keys(for: .palette)?.title ?? "").font(.system(size: 11)).foregroundStyle(theme.faint.color)
                 }.font(.system(size: 13)).padding(.horizontal, 11).frame(height: 36).background(RoundedRectangle(cornerRadius: 10).fill(theme.hover)).contentShape(Rectangle())
             }.buttonStyle(.plain).help(model.tip("Search or connect", .palette)).accessibilityLabel("Search or connect").padding(.horizontal, 10)
-            ScrollView {
+            ScrollViewReader { scroll in ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(workspace.devices) { DeviceTile(device: $0, showsName: true) }
                     }.padding(.horizontal, 4).padding(.top, 10)
                     if !workspace.isTailscaleOn { Text("Turn on Tailscale to see your devices here.").font(.system(size: 12)).foregroundStyle(theme.faint.color).padding(.horizontal, 10) }
-                    PlacesList(parts: [.hosts, .snippets])
                     Rectangle().fill(theme.text.color.opacity(0.14)).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 10)
                     Button { workspace.newTab() } label: {
                         HStack(spacing: 10) { Image(systemName: "plus").font(.system(size: 13)).frame(width: 20); Text("New Tab").font(.system(size: 13)); Spacer() }
                             .foregroundStyle(theme.faint.color).padding(.horizontal, 10).frame(height: 36).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(model.tip("New tab", .newTab))
                     VStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { TabRow(index: $0, tab: $1) } }
+                    PlacesList(parts: [.hosts, .snippets])
                     PlacesList(parts: [.workspaces])
+                    if isShort { foot.padding(.horizontal, -6) }
                 }.padding(.horizontal, 6).padding(.bottom, 8)
-            }
+            }.modifier(FadesBelow()).onChange(of: workspace.tab?.id, initial: true) { _, id in if let id { scroll.scrollTo(id) } } }
+            SideNews()
+            if !isShort { foot }
+        }
+    }
+
+    /// What you can do with the terminal you're in, then everything else.
+    private var foot: some View {
+        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) { TerminalButtons(showsWords: true); SendButton() }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.vertical, 6)
             SideFoot()
         }

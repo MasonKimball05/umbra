@@ -186,6 +186,9 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .problem { background: \(t.warning.css(0.15)); padding: 8px 10px; }
     .bottom { padding: 6px 14px; min-height: 28px; }
     progressbar trough { background: \(t.border.css); min-height: 5px; border: none; border-radius: 3px; } progressbar progress { min-width: 0; margin: 0; border: none; background: \(t.accent.css); min-height: 5px; border: none; border-radius: 3px; }
+    .fades undershoot.left { background: linear-gradient(to right, \(t.chrome.css), \(t.chrome.css(0)) 18px); } .fades undershoot.right { background: linear-gradient(to left, \(t.chrome.css), \(t.chrome.css(0)) 18px); }
+    .more undershoot.bottom { background: none; box-shadow: inset 0 -1px \(t.text.css(0.14)); }
+    .dark-fades undershoot.left { background: linear-gradient(to right, black, rgba(0,0,0,0) 18px); } .dark-fades undershoot.right { background: linear-gradient(to left, black, rgba(0,0,0,0) 18px); }
     scrollbar { background: transparent; border: none; } scrollbar slider { background: \(t.muted.css(0.5)); }
     checkbutton check { background: \(t.background.css); border: 1px solid \(t.muted.css); color: \(t.onAccent.css); box-shadow: none; } checkbutton check:checked { background: \(t.accent.css); border-color: \(t.accent.css); }
 

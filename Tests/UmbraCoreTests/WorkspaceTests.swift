@@ -814,4 +814,10 @@ extension WorkspaceTests {
         other.send(Data("exit\r".utf8))
         #expect(try await soon { workspace.dropDown == nil } && !window.isDropDownInFront && workspace.sessions[other.id] == nil)
     }
+
+    @Test func reopenedTabsHaventEnded() {
+        let session = Session(id: "t", place: .local(folder: "/tmp"))
+        #expect(session.isUnopened && session.glance.state == .unopened && session.glance.state.words == "Not started")
+        #expect(Glance.State.unopened.attention == nil && Glance.State.unopened.rawValue < Glance.State.ready.rawValue)
+    }
 }

@@ -53,7 +53,12 @@ struct Island: View {
             let count = CGFloat(workspace.tabs.count), isNamed = count * 104 + 16 + marks <= most
             let longest = min(200, max(44, (most - 16 - marks) / max(1, count) - 62))
             let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { Chip(index: $0, tab: $1, theme: theme, isNamed: isNamed, longest: longest) } }
-            if isNamed || (count - 1) * 38 + 190 <= most { all.fixedSize() } else { ScrollView(.horizontal, showsIndicators: false) { all }.frame(width: most) }
+            if isNamed || (count - 1) * 38 + 190 <= most { all.fixedSize() } else {
+                ScrollViewReader { scroll in
+                    ScrollView(.horizontal, showsIndicators: false) { all }.modifier(Fades()).frame(width: most)
+                        .onChange(of: workspace.tab?.id, initial: true) { _, id in if let id { scroll.scrollTo(id) } }
+                }
+            }
             if isOpen { Spacer(minLength: 0) }
             IconButton(name: "plus", help: model.tip("New tab", .newTab), on: theme) { workspace.newTab(); close() }
             IconButton(name: isOpen ? "chevron.up" : "magnifyingglass", help: isOpen ? "Close (Escape)" : model.tip("Search or connect", .palette), on: theme) { model.showsPalette.toggle() }

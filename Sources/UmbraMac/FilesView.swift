@@ -106,10 +106,8 @@ struct PaneView: View {
                 List(pane.visible, selection: Binding { pane.selection } set: { pane.selection = $0; model.objectWillChange.send() }) { entry in
                     HStack(spacing: 7) {
                         Image(systemName: icon(entry)).foregroundStyle(entry.kind == .folder ? theme.accent.color : theme.muted.color).frame(width: 16)
-                        Text(entry.name).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        if entry.kind == .file { Text(size(entry.size)).foregroundStyle(theme.muted.color).font(.system(size: 11)) }
-                        Text(entry.modified?.formatted(date: .numeric, time: .omitted) ?? "").foregroundStyle(theme.muted.color).font(.system(size: 11)).frame(width: 78, alignment: .trailing)
+                        // With little room, the name matters more than the date.
+                        ViewThatFits(in: .horizontal) { words(entry, hasDate: true); words(entry, hasDate: false) }
                     }.font(.system(size: 12.5)).listRowSeparator(.hidden)
                 }
                 .scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 24)
@@ -161,10 +159,21 @@ struct PaneView: View {
     @ViewBuilder private var footer: some View {
         let chosen = pane.visible.filter { pane.selection.contains($0.name) }
             HStack {
-                Text(chosen.isEmpty ? "Select files to copy, or double-click one to open it" : chosen.count == 1 ? "1 selected" : "\(chosen.count) selected").font(.system(size: 12)).foregroundStyle(model.theme.muted.color)
+                Text(chosen.isEmpty ? "Select to copy, double-click to open" : chosen.count == 1 ? "1 selected" : "\(chosen.count) selected").font(.system(size: 12)).foregroundStyle(model.theme.muted.color)
                 Spacer()
-                Button(other.place.map { "Copy to \($0.name)" } ?? "Choose where to copy") { copy() }.main(model.theme).disabled(chosen.isEmpty || !files.canCopy(from: pane))
+                Button(other.place.map { "Copy to \($0.name)" } ?? "Copy to…") { copy() }.main(model.theme).disabled(chosen.isEmpty || !files.canCopy(from: pane))
             }.padding(.leading, 14).padding(.trailing, 10).frame(height: 44)
+    }
+
+    private func words(_ entry: Entry, hasDate: Bool) -> some View {
+        HStack(spacing: 7) {
+            Text(entry.name).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Group {
+                if entry.kind == .file { Text(size(entry.size)).fixedSize() }
+                if hasDate { Text(entry.modified?.formatted(date: .numeric, time: .omitted) ?? "").frame(width: 78, alignment: .trailing) }
+            }.foregroundStyle(model.theme.muted.color).font(.system(size: 11))
+        }
     }
 
     private func icon(_ entry: Entry) -> String { switch entry.kind { case .folder: "folder.fill"; case .link: "arrow.up.right"; case .file: "doc"; case .other: "questionmark.square.dashed" } }

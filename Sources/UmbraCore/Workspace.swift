@@ -839,7 +839,7 @@ public indirect enum Split: Equatable, Sendable {
             return (status.state == .working ? "\(app) is working" : "\(app) needs you", nil)
         }
         switch session.state {
-        case .ended: return (session.isReconnecting ? "Reconnecting" : "Ended", nil)
+        case .ended: return (session.isReconnecting ? "Reconnecting" : session.isUnopened ? "Not started" : "Ended", nil)
         case .waitingForPassword: return ("Waiting for a password", nil)
         case .running where !session.isRemote: return ("Running", nil)
         default: return (session.isRemote ? "Connected" : "Ready", nil)
@@ -853,6 +853,8 @@ public indirect enum Split: Equatable, Sendable {
         public let detail: String
         public let kind: Kind
         public let run: @MainActor () -> Void
+        /// Its shortcut in words, if it has one.
+        public var keys = ""
         /// What it's about, for its picture.
         public enum Kind: Sendable { case command, tab, host, files, snippet, look, ai, web, tabs }
         public var id: String { title + "\n" + detail }
@@ -892,12 +894,15 @@ public indirect enum Split: Equatable, Sendable {
         if let next = wanting.first.flatMap({ sessions[$0] }) { all.insert(action(Self.nextHelp, "\(next.title): \(next.wants?.words ?? "")", .tab) { [weak self] in self?.goToNext() }, at: 0) }
         if settings.layout != .hop { all.append(action(settings.showsSidebar ? "Hide Sidebar" : "Show Sidebar") { [weak self] in self?.settings.showsSidebar.toggle() }) }
         all += sending.map { one in action(one.title, one.title.hasSuffix("Hop") ? "What you've selected, or the last output" : one.title.hasPrefix("Show") ? "The files and lines the last command named" : "This folder, or the file you've selected") { one.run() } }
+        // Only Umbra's own: what comes next has names you gave.
+        for index in all.indices { all[index].keys = Shortcut.named(all[index].title).flatMap { settings.keys(for: $0)?.title } ?? "" }
         if let document, document.isEdited { all.insert(action("Save \(document.name)", document.place.name, .files) { document.save() }, at: 0) }
         if let session {
             if session.canSetUp { all.append(action("Set Up Command Marks on \(session.isRemote ? session.title : "This Computer")", "Alerts and results") { [weak self] in self?.setUp(session) }) }
             all.append(session.isShared
                 ? action("Stop AI Access", session.title, .ai) { session.stopSharing() }
                 : action("Share This Terminal with AIs", session.title, .ai) { [weak self] in self?.askToShare(session) })
+            if !session.isShared { all[all.count - 1].keys = settings.keys(for: .shareAI)?.title ?? "" }
         }
         all += tabs.enumerated().filter { $0.offset != selected }.map { index, tab in action(title(tab), "Go to tab \(index + 1)", .tab) { [weak self] in self?.select(index) } }
         all += hosts.map { host in action(host.name, "Connect to \(SSHTarget(host).label)", .host) { [weak self] in self?.open(host) } }

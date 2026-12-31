@@ -64,6 +64,12 @@ public enum Shortcut: String, CaseIterable, Sendable {
         }
     }
 
+    /// The one for something in the search.
+    static func named(_ title: String) -> Shortcut? {
+        let others: [String: Shortcut] = ["Find in Terminal": .find, "Close Terminal": .close, "Show Sidebar": .sidebar, "Hide Sidebar": .sidebar, "Run a Snippet on Several Devices": .runs]
+        return others[title] ?? here.first { $0.menuTitle.replacingOccurrences(of: "…", with: "") == title }
+    }
+
     /// As the Mac's menus say it. The dots mean that something opens first.
     public var menuTitle: String {
         switch self {

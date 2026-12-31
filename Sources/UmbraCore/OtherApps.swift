@@ -282,7 +282,7 @@ extension Workspace {
     /// What Settings says of them.
     public var appsWords: String {
         [(OtherApp.hop, "Hop takes text from a terminal, to ask Claude about it. It can also open your devices and workspaces here."), (.eclipse, "Eclipse can show web apps and links from terminals. A Space needs to be there already, or the page won't open."), (.perihelion, "Perihelion opens the folder you're in, or a file you've selected. \(OtherApp.click) on a file's name in a terminal opens it there too, and Send To can list a failed command's errors.")]
-            .filter { apps.contains($0.0) }.map(\.1).joined(separator: " ")
+            .filter { apps.contains($0.0) }.map(\.1).joined(separator: "\n\n")
     }
 
     /// For the menus and buttons: what each says and does. Empty where none of the apps is here.

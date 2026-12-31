@@ -3,8 +3,8 @@ import Foundation
 /// One terminal in the list of them all.
 public struct Glance: Identifiable, Equatable, Sendable {
     /// The most pressing last.
-    public enum State: Int, Sendable { case ended, ready, working, finished, failed, waiting
-        public var words: String { switch self { case .ended: "Ended"; case .ready: "Ready"; case .working: "Working"; case .finished: "Done"; case .failed: "Failed"; case .waiting: "Needs you" } }
+    public enum State: Int, Sendable { case ended, unopened, ready, working, finished, failed, waiting
+        public var words: String { switch self { case .ended: "Ended"; case .unopened: "Not started"; case .ready: "Ready"; case .working: "Working"; case .finished: "Done"; case .failed: "Failed"; case .waiting: "Needs you" } }
         public var attention: Attention? { switch self { case .finished: .finished; case .failed: .failed; case .waiting: .waiting; default: nil } }
     }
     public let id: String
@@ -58,6 +58,7 @@ extension Session {
         let app = programStatus.map { $0.app.isEmpty ? "A program" : $0.app }
         let last = command.flatMap { one in one.ended == nil ? nil : "\(text ?? "The last command") \(one.words)" }
         if isReconnecting { return (.ended, "Reconnecting") }
+        if isUnopened { return (.unopened, "Starts when you open it") }
         if !isRunning { return (.ended, "Not running") }
         if programStatus?.state == .blocked { return (.waiting, "\(app!) needs you" + (programStatus!.message.isEmpty ? "" : ": \(Safety.line(programStatus!.message, most: 160))")) }
         if state == .waitingForPassword { return (.waiting, "It's asking for a password") }

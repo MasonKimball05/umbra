@@ -148,13 +148,22 @@ struct UpdateButton: View {
     }
 }
 
+/// At the foot of a sidebar, and always in sight: a new Umbra, and a terminal that wants you.
+struct SideNews: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 6) {
+            if model.workspace.updater.topButton != nil { UpdateButton(fills: true) }
+            if model.workspace.nextButton != nil { NextButton(fills: true) }
+        }.padding(.horizontal, 10).padding(.vertical, model.workspace.updater.topButton == nil && model.workspace.nextButton == nil ? 0 : 6)
+    }
+}
+
 struct SideFoot: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(model.theme.text.color.opacity(0.12)).frame(height: 1).padding(.horizontal, 8).padding(.bottom, 6)
-            if model.workspace.updater.topButton != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
-            if model.workspace.nextButton != nil { NextButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
             Button { model.showOverview() } label: { SideLabel(icon: "rectangle.stack", title: "All Terminals") }.buttonStyle(.plain).help(model.tip("What each is doing, and where", .allTerminals))
             Button { model.showHistory() } label: { SideLabel(icon: "clock.arrow.circlepath", title: "Command History") }.buttonStyle(.plain).help(model.tip("Find a command and run it again", .history))
             Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help(model.tip("Browse files", .files))

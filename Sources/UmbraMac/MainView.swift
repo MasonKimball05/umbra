@@ -10,12 +10,12 @@ struct MainView: View {
             let shared = model.showsNotes ? workspace.noted : nil, layout = theme.layout, gap = CGFloat(Look.gap)
             // Narrow windows keep the terminal usable: the sidebar gives way to the notes.
             let hasRoom = room.size.width - CGFloat(layout.sidebar) - (shared == nil ? 0 : CGFloat(Look.notes)) >= CGFloat(Look.leastTerminal)
-            let showsSidebar = workspace.settings.showsSidebar && hasRoom
+            let showsSidebar = workspace.settings.showsSidebar && hasRoom, isShort = room.size.height < CGFloat(Look.tallSide)
             VStack(spacing: 0) {
                 switch layout {
                 case .umbra:
                     HStack(spacing: 0) {
-                        if showsSidebar { Sidebar().frame(width: CGFloat(layout.sidebar)) }
+                        if showsSidebar { Sidebar(isShort: isShort).frame(width: CGFloat(layout.sidebar)) }
                         VStack(spacing: 0) {
                             TabStrip(clearsButtons: !showsSidebar, canShowSidebar: hasRoom)
                             content(shared).padding([.trailing, .bottom], gap).padding(.leading, showsSidebar ? 0 : gap)
@@ -23,7 +23,7 @@ struct MainView: View {
                     }
                 case .eclipse:
                     HStack(spacing: 0) {
-                        EclipseSide(isRail: !showsSidebar, isForced: !hasRoom).frame(width: CGFloat(showsSidebar ? layout.sidebar : Look.rail))
+                        EclipseSide(isRail: !showsSidebar, isForced: !hasRoom, isShort: isShort).frame(width: CGFloat(showsSidebar ? layout.sidebar : Look.rail))
                         content(shared).padding([.top, .trailing, .bottom], gap)
                     }
                 case .hop:
@@ -159,7 +159,7 @@ struct TabStrip: View {
             }
             ScrollViewReader { scroll in
                 let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in item(index, tab).id(tab.id) } }
-                ViewThatFits(in: .horizontal) { all; ScrollView(.horizontal, showsIndicators: false) { all } }.onChange(of: workspace.tab?.id) { _, id in if let id { scroll.scrollTo(id) } }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                ViewThatFits(in: .horizontal) { all; ScrollView(.horizontal, showsIndicators: false) { all }.modifier(Fades()) }.onChange(of: workspace.tab?.id) { _, id in if let id { scroll.scrollTo(id) } }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             }
             IconButton(name: "plus", help: model.tip("New tab", .newTab)) { workspace.newTab() }
             Spacer(minLength: 0)
@@ -175,8 +175,14 @@ struct TabStrip: View {
         return HStack(spacing: 2) {
             HStack(spacing: 7) {
                 Image(systemName: look.icon).font(.system(size: 11)).foregroundStyle(look.isShared ? theme.ai.color : isSelected ? theme.accent.color : theme.muted.color)
-                Text(look.title).font(.system(size: 12.5, weight: isSelected ? .medium : .regular)).lineLimit(1).truncationMode(.middle)
-                if let attention = look.attention { AttentionMark(attention: attention, theme: theme) }
+                let name = Text(look.title).font(.system(size: 12.5, weight: isSelected ? .medium : .regular)).lineLimit(1).truncationMode(.middle)
+                if let attention = look.attention {
+                    // Its name comes first: with little room, only a dot stays.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 7) { name.fixedSize(); AttentionMark(attention: attention, theme: theme) }
+                        HStack(spacing: 7) { name; AttentionMark(attention: attention, theme: theme, isShort: true) }
+                    }
+                } else { name }
             }.padding(.leading, 11).padding(.trailing, 4).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28).modifier(TabActions(index: index, tab: tab, look: look))
             if isSelected { TabMenuButton(index: index, tab: tab, color: theme.muted) }
             TabClose(index: index, title: look.title, color: theme.muted)
@@ -199,6 +205,33 @@ struct TabStrip: View {
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         (NSApp.delegate as? AppDelegate)?.model.show(alert) { if $0 == .alertFirstButtonReturn { then(field.stringValue) } }
+    }
+}
+
+/// Fades out at both ends, so tabs out of sight don't look like the last ones.
+struct Fades: ViewModifier {
+    private let edge: CGFloat = 14
+    func body(content: Content) -> some View {
+        content.contentMargins(.horizontal, edge, for: .scrollContent).mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: edge)
+                SwiftUI.Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: edge)
+            }
+        }
+    }
+}
+
+/// A list that goes on below fades there, so it doesn't look cut off.
+struct FadesBelow: ViewModifier {
+    private let edge: CGFloat = 14
+    func body(content: Content) -> some View {
+        content.contentMargins(.bottom, edge, for: .scrollContent).mask {
+            VStack(spacing: 0) {
+                SwiftUI.Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: edge)
+            }
+        }
     }
 }
 
@@ -315,7 +348,9 @@ struct Palette: View {
 
     var body: some View {
         let theme = model.theme, found = Array(model.workspace.actions(query).prefix(60)), isBig = theme.layout == .eclipse
-        ZStack(alignment: .top) {
+        GeometryReader { room in ZStack(alignment: .top) {
+            // A short window has it nearer the top, and all of it.
+            let top = min(isBig ? 110 : 64, room.size.height * 0.1)
             theme.chrome.color.opacity(isBig ? 0.35 : 0.6).contentShape(Rectangle()).onTapGesture { model.showsPalette = false }
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
@@ -323,11 +358,11 @@ struct Palette: View {
                     PaletteField(query: $query, picked: $picked, count: found.count, theme: theme, isTyping: $isTyping, cancel: { model.showsPalette = false }) { run(found) }
                 }.padding(.horizontal, 16).frame(height: isBig ? 56 : 50)
                 Rectangle().fill(theme.border.color).frame(height: 1)
-                ActionRows(found: found, picked: $picked, query: query, theme: theme) { run(found) }.padding(.horizontal, 6).frame(maxHeight: 372)
+                ActionRows(found: found, picked: $picked, query: query, theme: theme) { run(found) }.padding(.horizontal, 6).frame(maxHeight: max(120, min(372, room.size.height - top - 80)))
             }
             .frame(width: isBig ? 620 : 580).fixedSize(horizontal: false, vertical: true)
-            .panel(theme).shadow(color: .black.opacity(theme.isDark ? 0.5 : 0.2), radius: 30, y: 12).padding(.top, isBig ? 110 : 64)
-        }
+            .panel(theme).shadow(color: .black.opacity(theme.isDark ? 0.5 : 0.2), radius: 30, y: 12).padding(.top, top)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity) }
         .onAppear { isTyping = true }
     }
 
@@ -371,6 +406,7 @@ struct ActionRows: View {
                             Text(action.title).lineLimit(1)
                             Spacer()
                             Text(action.detail).font(.system(size: 11.5)).foregroundStyle(theme.muted.color).lineLimit(1)
+                            if !action.keys.isEmpty { Text(action.keys).font(.system(size: 11.5)).foregroundStyle(theme.muted.color).fixedSize() }
                         }
                         .font(.system(size: 13)).padding(.horizontal, hasPictures ? 8 : 10).frame(height: hasPictures ? 40 : 30)
                         .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(index != picked ? .clear : theme.layout == .hop ? SwiftUI.Color.white.opacity(0.14) : theme.selection.color))

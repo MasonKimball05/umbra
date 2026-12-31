@@ -101,4 +101,16 @@ extension WorkspaceTests {
         picker.reset()
         #expect(window.asked == ["Reset every shortcut?"] && workspace.settings == Preferences())
     }
+
+    @Test func searchSaysTheKeys() throws {
+        let workspace = Workspace()
+        func keys(_ title: String) -> String? { workspace.actions(title).first { $0.title == title }?.keys }
+        try workspace.save(Snippet(name: "Clear", command: "clear"))
+        #expect(keys("New Tab") == Shortcut.newTab.usual?.title && keys("Find in Terminal") == Shortcut.find.usual?.title && keys("Check for Updates") == "")
+        // A name of yours isn't Umbra's own.
+        #expect(keys("Clear") == "")
+        workspace.settings.set(Keys("f7"), for: .newTab)
+        #expect(keys("New Tab") == "F7")
+        for title in ["Browse Files", "All Terminals", "Command History", "Settings", "Web Apps on Your Devices", "Run a Snippet on Several Devices", "New Host"] { #expect(keys(title)?.isEmpty == false, "\(title)") }
+    }
 }

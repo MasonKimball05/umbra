@@ -56,6 +56,8 @@ public enum Look {
     public static let wordyBar = 1040, wordyNext = 240, leastNext = 900
     /// The update's bar shows its steps, and more words, in windows at least this wide. While nothing moves there's room sooner.
     public static let stepsUpdate = 980, wordyUpdate = 1120
+    /// In a window shorter than this, the buttons at a sidebar's foot scroll with the rest of it.
+    public static let tallSide = 600
     /// Below this much room for terminals, the sidebar gives way to the notes.
     public static let leastTerminal = 420
     /// How far a split you aren't typing in falls into shadow.

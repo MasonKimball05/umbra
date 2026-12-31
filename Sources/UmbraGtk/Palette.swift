@@ -17,7 +17,9 @@ import UmbraCore
         self.owner = owner
         layout = owner.theme.layout
         scroller = scrolls(pads(list, layout == .hop ? 0 : 6))
-        gtk_scrolled_window_set_max_content_height(the(scroller), layout == .hop ? 320 : 372)
+        // A short window has it nearer the top, and all of it.
+        let top = min(layout == .eclipse ? 110 : 64, owner.height / 10)
+        gtk_scrolled_window_set_max_content_height(the(scroller), gint(layout == .hop ? max(140, min(320, owner.height - 230)) : max(120, min(372, owner.height - top - 90))))
         gtk_scrolled_window_set_propagate_natural_height(the(scroller), 1)
         gtk_entry_set_placeholder_text(the(entry), "Search, or type user@host to connect")
         _ = styled(entry, "palette-entry")
@@ -37,12 +39,14 @@ import UmbraCore
             gtk_widget_set_size_request(root, layout == .eclipse ? 620 : 580, -1)
             gtk_widget_set_halign(root, GTK_ALIGN_CENTER)
             gtk_widget_set_valign(root, GTK_ALIGN_START)
-            gtk_widget_set_margin_top(root, layout == .eclipse ? 110 : 64)
+            gtk_widget_set_margin_top(root, gint(top))
         }
         on(entry, "changed") { [unowned self] in picked = 0; fill() }
         on(entry, "activate") { [unowned self] in run(picked) }
         fill()
     }
+
+    private func keys(_ words: String) -> Widget { let one = label(words, "muted", "detail"); gtk_label_set_ellipsize(the(one), PANGO_ELLIPSIZE_NONE); return one }
 
     private func fill() {
         let query = text(of: entry)
@@ -53,7 +57,7 @@ import UmbraCore
         empty(list)
         rows = found.enumerated().map { index, action in
             let tile = layout == .umbra ? nil : pictureTile(action.kind == .ai ? nil : action.icon, "little", index == picked)
-            let item = pressable(row(12, tile, grows(label(action.title)), label(action.detail, "muted", "detail")), "flat", "palette-item") { [unowned self] in run(index) }
+            let item = pressable(row(12, tile, grows(label(action.title)), action.detail.isEmpty ? nil : label(action.detail, "muted", "detail"), action.keys.isEmpty ? nil : keys(action.keys)), "flat", "palette-item") { [unowned self] in run(index) }
             gtk_widget_set_focusable(item, 0)
             add(item, to: list)
             return item

@@ -26,7 +26,8 @@ import UmbraCore
     private let umbraSide: Widget, eclipseSide: Widget, rail: Widget, umbraTop: Widget, hopTop: Widget, railToggle: Widget
     /// What the hidden sidebar held, and words that go when there's no room for them.
     private let doors: Widget, doorToggle: Widget
-    private var realWidth: Int?
+    private var tallFeet: [Widget] = [], shortFeet: [Widget] = []
+    private var realWidth: Int?, realHeight: Int?
     private var hopWords: [Widget] = [], topWords: [Widget] = []
     private let chipScroller: Widget, hopLeft: Widget, hopRight: Widget
     /// Hop's: hanging from the top edge. Its lower part is there only while it's open.
@@ -107,9 +108,11 @@ import UmbraCore
         }
         func allButton() -> (button: Widget, words: Widget) { worded(image("view-list-symbolic"), "All Terminals", "What each is doing, and where", .allTerminals) { _ in act { $0.showOverview() } } }
         func historyButton() -> (button: Widget, words: Widget) { worded(image("document-open-recent-symbolic"), "Command History", "Find a command and run it again", .history) { _ in act { $0.showHistory() } } }
-        /// The foot of a sidebar.
+        /// At the foot of a sidebar, and always in sight: a new Umbra, and a terminal that wants you.
+        func news() -> Widget { pads(column(0, pads(updateButton(), 0, 3), pads(nextButton(), 0, 3)), 10, 0) }
+        /// The foot of a sidebar. In a short window it scrolls with the rest, so there's one for each place.
         func foot() -> Widget {
-            let all = column(0, styled(pads(row(), 8, 6), "rule"), pads(updateButton(), 4, 3), pads(nextButton(), 4, 3))
+            let all = column(0, styled(pads(row(), 8, 6), "rule"))
             for one in [allButton(), historyButton(), filesButton(), webButton(), themeButton(), settingsWorded()] { add(styled(one.button, "side-row", "foot"), to: all) }
             gtk_widget_set_margin_start(all, 6); gtk_widget_set_margin_end(all, 6); gtk_widget_set_margin_bottom(all, 8)
             return all
@@ -118,7 +121,7 @@ import UmbraCore
         func settingsButton() -> Widget { icon("emblem-system-symbolic", "Settings", .settings) { act { $0.showSettings() } } }
         func toggle(_ help: String) -> Widget { icon("sidebar-show-symbolic", help, .sidebar) { act { $0.workspace.settings.showsSidebar.toggle() } } }
         func center(_ box: Widget) { var child = gtk_widget_get_first_child(box); while let one = child { gtk_widget_set_valign(one, GTK_ALIGN_CENTER); child = gtk_widget_get_next_sibling(one) } }
-        let tabScroller = scrolls(tabs, across: true)
+        let tabScroller = styled(scrolls(tabs, across: true), "fades")
         gtk_scrolled_window_set_propagate_natural_width(the(tabScroller), 1)
 
         // No title bar: the tabs are the top, and its empty parts move the window.
@@ -143,7 +146,8 @@ import UmbraCore
         gtk_widget_set_focus_on_click(search, 0)
         let sideToggle = toggle("Hide the sidebar")
         gtk_widget_set_valign(sideToggle, GTK_ALIGN_CENTER)
-        umbraSide = column(0, moves(pads(row(4, gtk_window_controls_new(GTK_PACK_START), grows(search), sideToggle), 10, 7)), grows(scrolls(pads(sidebar, 6, 0)), across: false, down: true), foot())
+        tallFeet.append(foot()); shortFeet.append(foot())
+        umbraSide = column(0, moves(pads(row(4, gtk_window_controls_new(GTK_PACK_START), grows(search), sideToggle), 10, 7)), grows(scrolls(column(0, pads(sidebar, 6, 0), shortFeet[0])), across: false, down: true), news(), tallFeet[0])
 
         // Eclipse: everything down the side, or only its icons.
         let controls = row(0, gtk_window_controls_new(GTK_PACK_START), gtk_window_controls_new(GTK_PACK_END))
@@ -159,10 +163,15 @@ import UmbraCore
         let newTab = pressable(row(10, gtk_image_new_from_icon_name("list-add-symbolic"), label("New Tab")), "flat", "side-row") { act { $0.workspace.newTab() } }
         tips.append((newTab, "New tab", .newTab))
         gtk_widget_set_focus_on_click(newTab, 0)
-        let down = pads(column(0, tiles, eclipsePlaces, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs, eclipseSets), 6, 0)
-        let sideActions = pads(row(2), 8, 4)
-        _ = terminalButtons(sideActions)
-        eclipseSide = column(0, moves(sideHead), where_, grows(scrolls(down), across: false, down: true), sideActions, pads(sendButton().button, 8, 0), foot())
+        let down = pads(column(0, tiles, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs, eclipsePlaces, eclipseSets), 6, 0)
+        /// What you can do with the terminal you're in, then everything else.
+        func eclipseFoot() -> Widget {
+            let actions = pads(row(2), 8, 4)
+            _ = terminalButtons(actions)
+            return column(0, actions, pads(sendButton().button, 8, 0), foot())
+        }
+        tallFeet.append(eclipseFoot()); shortFeet.append(eclipseFoot())
+        eclipseSide = column(0, moves(sideHead), where_, grows(styled(scrolls(column(0, down, shortFeet[1])), "more"), across: false, down: true), news(), tallFeet[1])
         let railHead = styled(row(0, gtk_window_controls_new(GTK_PACK_START), gtk_window_controls_new(GTK_PACK_END)), "tight")
         gtk_widget_set_size_request(railHead, -1, gint(Look.topBar))
         gtk_widget_set_halign(railHead, GTK_ALIGN_CENTER)
@@ -208,7 +217,7 @@ import UmbraCore
         gtk_widget_set_size_request(hop, -1, 48)
         center(hop)
         hopTop = moves(hop)
-        chipScroller = scrolls(chips, across: true)
+        chipScroller = styled(scrolls(chips, across: true), "fades", "dark-fades")
         gtk_scrolled_window_set_propagate_natural_width(the(chipScroller), 1)
         let islandTop = styled(row(4, chipScroller, grows(row()), icon("list-add-symbolic", "New tab", .newTab) { act { $0.workspace.newTab(); $0.hidePalette() } }, icon("system-search-symbolic", "Search or connect", .palette) { act { $0.showPalette() } }), "island-top")
         center(islandTop)
@@ -236,11 +245,11 @@ import UmbraCore
         gtk_window_set_child(the(window), styled(overlay, "frame"))
         act = { [unowned self] in $0(self) }
         on(window, "notify::default-width") { [weak self] in self?.resized(nil) }
-        // The default width stays as it was in a maximized or tiled window. Its surface knows, just before the window does.
-        on(window, "realize") { [weak self] in
-            guard let self, let surface = gtk_native_get_surface(the(window)) else { return }
-            on(UnsafeMutableRawPointer(surface), "notify::width") { [weak self] in Main.after(0.05) { [weak self] in if let self, !isGone { resized(Int(gtk_widget_get_width(window))) } } }
-        }
+        // The default size stays as it was in a maximized or tiled window. This fills the window unseen, and is told each size it really gets.
+        let ruler = gtk_drawing_area_new()!
+        gtk_widget_set_can_target(ruler, 0)
+        gtk_overlay_add_overlay(the(overlay), ruler)
+        on(ruler, "resize") { [weak self] in Main.after(0) { [weak self] in if let self, !isGone { resized(Int(gtk_widget_get_width(window))) } } }
 
         umbra_on_key(window, { data, key, state in MainActor.assumeIsolated { Unmanaged<AppWindow>.fromOpaque(data!).takeUnretainedValue().press(key, state) ? 1 : 0 } }, Unmanaged.passUnretained(self).toOpaque())
         g_signal_connect_close(window, self)
@@ -338,9 +347,17 @@ import UmbraCore
         gtk_window_get_default_size(the(window), &width, nil)
         return Int(width)
     }
+    var height: Int {
+        let real = Int(gtk_widget_get_height(window))
+        if real > 0 { return real }
+        var height: gint = 0
+        gtk_window_get_default_size(the(window), nil, &height)
+        return Int(height)
+    }
     private func resized(_ real: Int?) {
-        guard !isGone, real == nil || real! > 0 && real != realWidth else { return }
+        guard !isGone, real == nil || real! > 0 && (real != realWidth || height != realHeight) else { return }
         realWidth = real
+        realHeight = height
         placeSides()
         drawTabs()
         if workspace.updater.showsBar { updateBar.draw(width: width) }
@@ -376,6 +393,9 @@ import UmbraCore
         show(umbraTop, layout == .umbra)
         show(hopTop, layout == .hop)
         show(doors, !shows)
+        let isShort = height < Look.tallSide
+        for one in tallFeet { show(one, !isShort) }
+        for one in shortFeet { show(one, isShort) }
         show(doorToggle, hasRoom)
         for one in hopWords { show(one, whole >= Look.wordyBar + (workspace.updater.topButton == nil ? 0 : 40) + (workspace.nextButton == nil ? 0 : Look.wordyNext)) }
         // Where there's no room for words, how many there are.
@@ -469,7 +489,8 @@ import UmbraCore
                     let words = label(look.title)
                     gtk_label_set_max_width_chars(the(words), gint(most))
                     gtk_label_set_width_chars(the(words), gint(min(look.title.count, least)))
-                    gtk_label_set_ellipsize(the(words), PANGO_ELLIPSIZE_MIDDLE)
+                    // A short name is never cut.
+                    gtk_label_set_ellipsize(the(words), look.title.count <= least ? PANGO_ELLIPSIZE_NONE : PANGO_ELLIPSIZE_MIDDLE)
                     return words
                 }
                 @MainActor func options() -> Widget? {
@@ -480,7 +501,7 @@ import UmbraCore
                     return styled(more.button, "small", "options")
                 }
                 @MainActor func close() -> Widget { let one = styled(icon("window-close-symbolic", "Close this tab") { [unowned self] in workspace.close(tab: index) }, "small"); gtk_widget_set_valign(one, GTK_ALIGN_CENTER); return one }
-                @MainActor func put(_ whole: Widget, _ box: Widget) { gtk_widget_add_css_class(whole, look.isSelected ? "chosen" : "other"); onMenu(whole) { [unowned self] in tabMenu(index) }; add(whole, to: box) }
+                @MainActor func put(_ whole: Widget, _ box: Widget) { gtk_widget_add_css_class(whole, look.isSelected ? "chosen" : "other"); onMenu(whole) { [unowned self] in tabMenu(index) }; add(whole, to: box); if look.isSelected { bringIntoView(whole) } }
                 let kind = look.isSelected ? "accent" : "muted"
                 switch layout {
                 case .umbra: put(styled(row(0, opens(row(6, picture(look.icon, 13, kind), words(24, 16), mark()), "tab-name"), options(), close()), "tab"), tabs)
@@ -494,6 +515,15 @@ import UmbraCore
                     put(styled(row(0, opens(row(7, picture(look.icon, 14, kind), name, mark(isShort: !hasName), part), "chip-open"), options(), hasName ? close() : nil), "chip", hasName ? "named" : "bare"), chips)
                 }
             }
+        }
+    }
+
+    /// Tabs that don't all fit scroll to the one you're in.
+    private func bringIntoView(_ tab: Widget) {
+        g_object_ref(tab)
+        Main.after(0.05) {
+            if gtk_widget_get_mapped(tab) == 1, let view = gtk_widget_get_ancestor(tab, gtk_viewport_get_type()) { gtk_viewport_scroll_to(the(view), tab, nil) }
+            g_object_unref(tab)
         }
     }
 
