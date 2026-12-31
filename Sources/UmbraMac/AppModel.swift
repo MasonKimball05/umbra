@@ -131,7 +131,7 @@ typealias Layout = UmbraCore.Layout
         if !NSWorkspace.shared.open(there), let page = URL(string: page), page != there { NSWorkspace.shared.open(page) }
     }
     func opens(scheme: String) -> Bool {
-        // Only the ones Umbra goes with. Others share a name, such as Loom, and would get your terminal's text.
+        // Only the ones Umbra goes with. Others share a name, such as Loom (Perihelion's old one), and would get your terminal's text.
         guard let app = URL(string: scheme + "://").flatMap(NSWorkspace.shared.urlForApplication(toOpen:)) else { return false }
         return Bundle(url: app)?.bundleIdentifier?.hasPrefix("com.masonkimball.") == true
     }

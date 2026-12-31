@@ -200,7 +200,7 @@ struct SettingsView: View {
                 }
                 Text(model.workspace.appsWords).font(.caption).foregroundStyle(.secondary)
             }
-        } else { Text("Umbra works with Hop, Eclipse and Loom. None of them is on this computer.").foregroundStyle(.secondary) }
+        } else { Text("Umbra works with Hop, Eclipse and Perihelion. None of them is on this computer.").foregroundStyle(.secondary) }
     }
 
     @ViewBuilder private var ai: some View {

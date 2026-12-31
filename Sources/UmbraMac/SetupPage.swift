@@ -156,7 +156,7 @@ struct SetupPage: View {
             }
         }
         VStack(alignment: .leading, spacing: 6) {
-            Text("Hop, Eclipse and Loom").fontWeight(.semibold)
+            Text("Hop, Eclipse and Perihelion").fontWeight(.semibold)
             Text(workspace.apps.isEmpty ? "Umbra works with these apps. None of them is on this computer." : workspace.appsWords).foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
             if workspace.apps.contains(.eclipse) { Toggle("Open web pages in Eclipse", isOn: settings.pagesInEclipse) }
         }

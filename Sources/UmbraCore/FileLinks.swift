@@ -41,7 +41,7 @@ struct FileLink: Equatable {
     }
 }
 
-/// What a failed command says is wrong, and where. Loom shows it as a list.
+/// What a failed command says is wrong, and where. Perihelion shows it as a list.
 struct FileErrors: Encodable, Equatable {
     struct Item: Encodable, Equatable, Hashable { var path: String, line: Int, col: Int?, message: String?, kind: String }
     var folder: String, items: [Item]
@@ -102,12 +102,12 @@ struct FileErrors: Encodable, Equatable {
     static let longest = 60_000
 
     /// Fewer of them when all would be too long.
-    var link: String {
+    func link(scheme: String) -> String {
         var now = self
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         while true {
-            let link = UmbraLink.make("loom", "errors", [("list", (try? encoder.encode(now)).map { String(decoding: $0, as: UTF8.self) } ?? "")])
+            let link = UmbraLink.make(scheme, "errors", [("list", (try? encoder.encode(now)).map { String(decoding: $0, as: UTF8.self) } ?? "")])
             if link.utf8.count <= Self.longest || now.items.isEmpty { return link }
             now.items.removeLast(max(1, now.items.count / 10))
         }

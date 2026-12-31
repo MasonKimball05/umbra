@@ -121,7 +121,7 @@ struct TabRow: View {
     }
 }
 
-/// To Hop and Loom, if they're here.
+/// To Hop and Perihelion, if they're here.
 struct SendButton: View {
     @EnvironmentObject var model: AppModel
     var showsWords = true

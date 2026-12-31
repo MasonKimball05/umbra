@@ -118,8 +118,8 @@ public struct Preferences: Codable, Equatable, Sendable {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         func value<T: Decodable>(_ key: CodingKeys, _ other: T) -> T { (try? box.decodeIfPresent(T.self, forKey: key)) ?? other }
         appearance = value(.appearance, appearance)
-        darkTheme = value(.darkTheme, darkTheme)
-        lightTheme = value(.lightTheme, lightTheme)
+        darkTheme = Theme.current(value(.darkTheme, darkTheme))
+        lightTheme = Theme.current(value(.lightTheme, lightTheme))
         layout = value(.layout, layout)
         icon = value(.icon, icon)
         fontName = value(.fontName, fontName)

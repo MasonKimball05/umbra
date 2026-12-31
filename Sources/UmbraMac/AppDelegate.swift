@@ -105,8 +105,8 @@ import UmbraCore
             item("Run on Several Devices…", #selector(showRuns), "r", [.command, .shift]),
             item("Command History…", #selector(showHistory), "y", [.command, .shift]), .separator(),
             item("Ask Claude in Hop", #selector(askHop), "h", [.command, .shift]),
-            item("Open in Loom", #selector(openInLoom), "l", [.command, .shift]),
-            item("Show Errors in Loom", #selector(showErrors), ""), .separator(),
+            item("Open in Perihelion", #selector(openInPerihelion), "l", [.command, .shift]),
+            item("Show Errors in Perihelion", #selector(showErrors), ""), .separator(),
             item("Save Tabs as Workspace…", #selector(saveTabs)),
             item("New Host…", #selector(newHost), "n", [.command, .shift]), .separator(),
             item("Share with AIs…", #selector(toggleAI), "a", [.command, .shift]),
@@ -167,8 +167,8 @@ import UmbraCore
         case #selector(toggleNotes): item.state = model.showsNotes ? .on : .off; return workspace.noted != nil
         case #selector(toggleAI): item.title = session?.isShared == true ? "Stop AI Access" : "Share with AIs…"; return session != nil
         case #selector(askHop): item.isHidden = !workspace.apps.contains(.hop); return !item.isHidden && session != nil
-        case #selector(showErrors): item.isHidden = !workspace.apps.contains(.loom); return workspace.canShowErrors
-        case #selector(openInLoom): item.isHidden = !workspace.apps.contains(.loom); return workspace.canOpenInLoom
+        case #selector(showErrors): item.isHidden = !workspace.apps.contains(.perihelion); return workspace.canShowErrors
+        case #selector(openInPerihelion): item.isHidden = !workspace.apps.contains(.perihelion); return workspace.canOpenInPerihelion
         default: break
         }
         return true
@@ -196,7 +196,7 @@ import UmbraCore
     @objc func showRuns() { workspace.showRuns() }
     @objc func askHop() { workspace.askHop() }
     @objc func showErrors() { workspace.showErrors() }
-    @objc func openInLoom() { workspace.openInLoom() }
+    @objc func openInPerihelion() { workspace.openInPerihelion() }
     @objc func saveTabs() { workspace.saveSet() }
     @objc func newHost() { model.edit(host: nil) }
     @objc func toggleAI() { if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) } }

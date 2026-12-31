@@ -33,7 +33,7 @@ import UmbraCore
         vte_terminal_set_scroll_on_output(vte, 0)
         vte_terminal_set_scroll_on_keystroke(vte, 1)
         vte_terminal_set_mouse_autohide(vte, 1)
-        umbra_find_links(vte, !session.isRemote && owner.workspace.apps.contains(.loom) ? 1 : 0)
+        umbra_find_links(vte, !session.isRemote && owner.workspace.apps.contains(.perihelion) ? 1 : 0)
         gtk_widget_add_css_class(terminal, "terminal")
         // The empty layer on top only tells when the size changes, which VTE itself doesn't.
         let layers = grows(gtk_overlay_new()!, down: true), measure = margin

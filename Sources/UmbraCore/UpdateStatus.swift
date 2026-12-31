@@ -147,7 +147,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .layout: "Where things are, and Umbra's icon"
         case .terminals: "Tabs, command history, the drop-down and lasting connections"
         case .alerts: "When Umbra tells you something"
-        case .apps: "Hop, Eclipse and Loom"
+        case .apps: "Hop, Eclipse and Perihelion"
         case .ai: "Let Claude Code use Umbra"
         case .updates: "New versions of Umbra"
         case .help: "Backups, logs, feedback and what's new"

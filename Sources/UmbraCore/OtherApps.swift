@@ -50,9 +50,10 @@ enum UmbraLink: Equatable, Sendable {
 
 /// The apps Umbra goes with, which take links too.
 public enum OtherApp: String, CaseIterable, Sendable {
-    case hop, eclipse, loom
+    case hop, eclipse, perihelion
     public var name: String { rawValue.capitalized }
-    var scheme: String { self == .eclipse ? "eclipse-browser" : rawValue }
+    /// What its links start with, the newest first. Perihelion was called Loom, and an older one takes only those.
+    var schemes: [String] { switch self { case .hop: ["hop"]; case .eclipse: ["eclipse-browser"]; case .perihelion: ["perihelion", "loom"] } }
 
     #if os(macOS)
     static let click = "⌘-click"
@@ -67,8 +68,8 @@ public enum OtherApp: String, CaseIterable, Sendable {
         UmbraLink.make("hop", "ask", (question.isEmpty ? [] : [("q", question)]) + [("title", "Umbra"), ("text", String(text.suffix(most)))])
     }
     static func page(_ address: String, space: String) -> String { UmbraLink.make("eclipse-browser", "open", [("url", address)] + (space.isEmpty ? [] : [("space", space)])) }
-    static func file(_ place: FileSpot) -> String {
-        UmbraLink.make("loom", "open", [("path", place.path)] + (place.line.map { [("line", String($0))] } ?? []) + (place.column.map { [("col", String($0))] } ?? []))
+    static func file(_ place: FileSpot, scheme: String) -> String {
+        UmbraLink.make(scheme, "open", [("path", place.path)] + (place.line.map { [("line", String($0))] } ?? []) + (place.column.map { [("col", String($0))] } ?? []))
     }
 }
 
@@ -207,9 +208,13 @@ extension Workspace {
     // MARK: Sending to other apps
 
     func findApps() {
-        let now = Set(OtherApp.allCases.filter { window?.opens(scheme: $0.scheme) == true })
+        let now = Set(OtherApp.allCases.filter { scheme(of: $0) != nil })
         if now != apps { apps = now; publish(); changed() }
     }
+
+    /// The first of its kinds of link that something here opens. Looked up each time, as the app can be updated meanwhile.
+    private func scheme(of app: OtherApp) -> String? { app.schemes.first { window?.opens(scheme: $0) == true } }
+    private var perihelion: String { scheme(of: .perihelion) ?? "perihelion" }
 
     /// Where a web page goes: your browser, or Eclipse and the Space you chose.
     public func address(for page: String) -> String {
@@ -235,48 +240,48 @@ extension Workspace {
     }
 
     /// What you've selected if it names a file, or else the folder you're in. Or the file you're editing.
-    public func openInLoom() {
-        if let document { if document.place == .here { showInLoom(document.path) } else { elsewhere() }; return }
+    public func openInPerihelion() {
+        if let document { if document.place == .here { showInPerihelion(document.path) } else { elsewhere() }; return }
         guard let session else { return }
         guard let folder = session.folder else { return elsewhere() }
-        if let spot = FileSpot(window?.selection ?? "", in: folder) ?? FileSpot(folder, in: "/") { window?.open(OtherApp.file(spot)) }
+        if let spot = FileSpot(window?.selection ?? "", in: folder) ?? FileSpot(folder, in: "/") { window?.open(OtherApp.file(spot, scheme: perihelion)) }
     }
-    public func showInLoom(_ path: String) { if let spot = FileSpot(path, in: "/") { window?.open(OtherApp.file(spot)) } }
+    public func showInPerihelion(_ path: String) { if let spot = FileSpot(path, in: "/") { window?.open(OtherApp.file(spot, scheme: perihelion)) } }
 
-    /// The file a program printed there, if it's one on this computer and Loom is here.
+    /// The file a program printed there, if it's one on this computer and Perihelion is here.
     func file(in line: String, at place: Int, of session: Session) -> FileSpot? {
-        guard apps.contains(.loom), !session.isRemote, let folder = session.folder else { return nil }
+        guard apps.contains(.perihelion), !session.isRemote, let folder = session.folder else { return nil }
         return FileLink.all(in: line).first { $0.range.contains(place) }?.spot(in: folder)
     }
     /// For a click on it. false when it isn't one.
     @discardableResult public func openFile(in line: String, at place: Int, of session: Session) -> Bool {
         guard let spot = file(in: line, at: place, of: session) else { return false }
-        window?.open(OtherApp.file(spot))
+        window?.open(OtherApp.file(spot, scheme: perihelion))
         return true
     }
     public func isFile(_ text: String, of session: Session) -> Bool {
-        guard apps.contains(.loom), !session.isRemote, let folder = session.folder else { return false }
+        guard apps.contains(.perihelion), !session.isRemote, let folder = session.folder else { return false }
         return FileLink.all(in: text).contains { $0.spot(in: folder) != nil } || FileSpot(text, in: folder) != nil
     }
 
     /// Where the last command failed.
-    public var canShowErrors: Bool { apps.contains(.loom) && session?.folder != nil && session?.command?.ended != nil && ![nil, 0, 130].contains(session?.command?.code) }
+    public var canShowErrors: Bool { apps.contains(.perihelion) && session?.folder != nil && session?.command?.ended != nil && ![nil, 0, 130].contains(session?.command?.code) }
 
-    /// The files and lines a failed command names, as a list in Loom.
+    /// The files and lines a failed command names, as a list in Perihelion.
     public func showErrors() {
         guard canShowErrors, let session, let folder = session.folder else { return }
         let errors = FileErrors(session.lastOutputText(hidesSecrets: true) ?? "", in: folder)
-        guard !errors.items.isEmpty else { window?.tell("Nothing to show in Loom", "What the last command printed doesn't name a line in a file that's here."); return }
-        window?.open(errors.link)
+        guard !errors.items.isEmpty else { window?.tell("Nothing to show in Perihelion", "What the last command printed doesn't name a line in a file that's here."); return }
+        window?.open(errors.link(scheme: perihelion))
     }
 
-    private func elsewhere() { window?.tell("Loom can't open that", "It's on another computer, and Loom opens files on this one.") }
+    private func elsewhere() { window?.tell("Perihelion can't open that", "It's on another computer, and Perihelion opens files on this one.") }
 
-    public var canOpenInLoom: Bool { apps.contains(.loom) && (session?.folder != nil || document?.place == .here) }
+    public var canOpenInPerihelion: Bool { apps.contains(.perihelion) && (session?.folder != nil || document?.place == .here) }
 
     /// What Settings says of them.
     public var appsWords: String {
-        [(OtherApp.hop, "Hop takes text from a terminal, to ask Claude about it. It can also open your devices and workspaces here."), (.eclipse, "Eclipse can show web apps and links from terminals. A Space needs to be there already, or the page won't open."), (.loom, "Loom opens the folder you're in, or a file you've selected. \(OtherApp.click) on a file's name in a terminal opens it there too, and Send To can list a failed command's errors.")]
+        [(OtherApp.hop, "Hop takes text from a terminal, to ask Claude about it. It can also open your devices and workspaces here."), (.eclipse, "Eclipse can show web apps and links from terminals. A Space needs to be there already, or the page won't open."), (.perihelion, "Perihelion opens the folder you're in, or a file you've selected. \(OtherApp.click) on a file's name in a terminal opens it there too, and Send To can list a failed command's errors.")]
             .filter { apps.contains($0.0) }.map(\.1).joined(separator: " ")
     }
 
@@ -284,8 +289,8 @@ extension Workspace {
     public var sending: [(title: String, run: @MainActor () -> Void)] {
         var all: [(title: String, run: @MainActor () -> Void)] = []
         if apps.contains(.hop), session != nil { all.append(("Ask Claude in Hop", { [weak self] in self?.askHop() })) }
-        if canOpenInLoom { all.append(("Open in Loom", { [weak self] in self?.openInLoom() })) }
-        if canShowErrors { all.append(("Show Errors in Loom", { [weak self] in self?.showErrors() })) }
+        if canOpenInPerihelion { all.append(("Open in Perihelion", { [weak self] in self?.openInPerihelion() })) }
+        if canShowErrors { all.append(("Show Errors in Perihelion", { [weak self] in self?.showErrors() })) }
         return all
     }
 }

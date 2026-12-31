@@ -203,7 +203,7 @@ private func size(_ bytes: UInt64) -> String {
                 onMenu(item) { [unowned self] in
                     var items: [MenuItem] = []
                     if entry.kind != .other { items.append(.item("Open") { [pane] in pane.open(entry) }) }
-                    if pane.place == .here, owner.workspace.apps.contains(.loom) { items.append(.item("Open in Loom") { [unowned self] in owner.workspace.showInLoom(Path.join(pane.path, entry.name)) }) }
+                    if pane.place == .here, owner.workspace.apps.contains(.perihelion) { items.append(.item("Open in Perihelion") { [unowned self] in owner.workspace.showInPerihelion(Path.join(pane.path, entry.name)) }) }
                     items.append(.item("Rename…") { [unowned self] in owner.askText("Rename", "", entry.name) { [pane] in pane.rename(entry, to: $0) } })
                     return items + [.item("New Folder…") { [unowned self] in newFolder() }]
                 }

@@ -189,5 +189,9 @@ import Testing
         #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(one)) == one)
     }
 
+    @Test func renamedThemesAreKept() throws {
+        let one = try JSONDecoder().decode(Preferences.self, from: Data(#"{"darkTheme":"Loom Dark","lightTheme":"Loom Light"}"#.utf8))
+        #expect(one.darkTheme == "Perihelion Dark" && one.lightTheme == "Perihelion Light" && Theme.named(one.darkTheme) != nil && Theme.named(one.lightTheme) != nil)
+    }
     @Test func namesAreDifferent() { #expect(Set(Theme.all.map(\.name)).count == Theme.all.count) }
 }

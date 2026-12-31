@@ -116,7 +116,7 @@ extension TerminalPane: TerminalRows {
         return (terminal.scrollPosition == 1 || !terminal.canScroll ? now.liveTopRow : now.capturedRange.lowerBound, terminal.getOptimalFrameSize().height / CGFloat(now.dimensions.rows), now.dimensions.rows)
     }
 
-    /// The file named at this point in the window, in Loom. A long line goes on in the rows below.
+    /// The file named at this point in the window, in Perihelion. A long line goes on in the rows below.
     func openFile(at point: NSPoint) {
         guard let workspace else { return }
         let place = convert(point, from: nil), size = terminal.getOptimalFrameSize(), grid = terminal.terminalDimensions

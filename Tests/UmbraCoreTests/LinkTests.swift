@@ -37,7 +37,7 @@ import Testing
         #expect(spot("src/app.py") == "app.py 0 0" && spot("src/app.py:12") == "app.py 12 0" && spot(" src/app.py:12:5: ") == "app.py 12 5")
         #expect(spot("(\(folder)/src/app.py:3)") == "app.py 3 0" && spot("odd:7") == "odd:7 0 0" && spot("odd:7:2") == "odd:7 2 0" && spot("a b.txt") == "a b.txt 0 0")
         #expect(spot("src") == "src 0 0" && spot("nothing.py:3") == nil && spot("") == nil && spot("a\nb") == nil && spot(":3") == nil)
-        #expect(OtherApp.file(try #require(FileSpot("a b.txt:4", in: folder))).hasSuffix("/a%20b.txt&line=4"))
+        #expect(OtherApp.file(try #require(FileSpot("a b.txt:4", in: folder)), scheme: "perihelion").hasSuffix("/a%20b.txt&line=4"))
     }
 }
 
@@ -45,7 +45,7 @@ extension WorkspaceTests {
     private func begun() throws -> (Workspace, FakeWindow) {
         let workspace = Workspace(), window = FakeWindow()
         workspace.window = window
-        window.schemes = ["hop", "eclipse-browser", "loom"]
+        window.schemes = ["hop", "eclipse-browser", "perihelion"]
         workspace.begin()
         workspace.newTab(.local(folder: "/usr"))
         return (workspace, window)
@@ -115,7 +115,7 @@ extension WorkspaceTests {
     @Test func sendingToOtherApps() async throws {
         let (workspace, window) = try begun()
         defer { workspace.end() }
-        #expect(workspace.apps == [.hop, .eclipse, .loom] && workspace.sending.map(\.title) == ["Ask Claude in Hop", "Open in Loom"])
+        #expect(workspace.apps == [.hop, .eclipse, .perihelion] && workspace.sending.map(\.title) == ["Ask Claude in Hop", "Open in Perihelion"])
         #expect(workspace.address(for: "https://a.example") == "https://a.example")
         (workspace.settings.pagesInEclipse, workspace.settings.eclipseSpace) = (true, " Work ")
         #expect(workspace.address(for: "https://a.example") == "eclipse-browser://open?url=https%3A//a.example&space=Work")
@@ -126,11 +126,25 @@ extension WorkspaceTests {
         #expect(window.opened.hasPrefix("hop://ask?") && sent?.contains("hunter22") == false && sent?.contains("\u{202E}") == false && sent?.contains("bad") == true)
         window.selection = nil
         window.selection = "bin/env:3"
-        workspace.openInLoom()
-        #expect(window.opened == "loom://open?path=/usr/bin/env&line=3")
+        workspace.openInPerihelion()
+        #expect(window.opened == "perihelion://open?path=/usr/bin/env&line=3")
         window.selection = "just words"
-        workspace.openInLoom()
+        workspace.openInPerihelion()
+        #expect(window.opened == "perihelion://open?path=/usr")
+        // The new app takes the old links too, and the new ones come first. An older Loom takes only its own.
+        window.schemes = ["perihelion", "loom"]
+        workspace.showInPerihelion("/usr")
+        #expect(window.opened == "perihelion://open?path=/usr")
+        window.schemes = ["loom"]
+        workspace.findApps()
+        #expect(workspace.apps == [.perihelion] && workspace.sending.map(\.title) == ["Open in Perihelion"])
+        workspace.openInPerihelion()
         #expect(window.opened == "loom://open?path=/usr")
+        let file = NSTemporaryDirectory() + "umbra-click-\(UUID().uuidString).py"
+        try Data().write(to: URL(fileURLWithPath: file))
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let session = try #require(workspace.session)
+        #expect(workspace.openFile(in: file + ":3", at: 2, of: session) && window.opened.hasPrefix("loom://open?path=/") && window.opened.hasSuffix(".py&line=3"))
         window.schemes = []
         workspace.findApps()
         #expect(workspace.sending.isEmpty && workspace.address(for: "https://a.example") == "https://a.example")
@@ -151,7 +165,7 @@ extension WorkspaceTests {
         #expect(FileLink.all(in: String(repeating: "a/", count: 4000)).isEmpty)
     }
 
-    @Test func errorsForLoom() throws {
+    @Test func errorsForPerihelion() throws {
         let folder = NSTemporaryDirectory() + "umbra-errors-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: folder + "/src", withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: folder) }
@@ -165,10 +179,10 @@ extension WorkspaceTests {
         #expect(items("src/app.py:3: password=hunter22")[0].contains("hunter22") == false)
 
         let many = FileErrors((1...900).map { "src/app.py:\($0): \(String(repeating: "é\"", count: 100))" }.joined(separator: "\n"), in: folder)
-        #expect(many.items.count == 200 && many.link.utf8.count <= 60_000 && many.link.utf8.count > 40_000)
-        let link = FileErrors("src/app.py:3:1: error: a + b & c", in: folder).link
+        #expect(many.items.count == 200 && many.link(scheme: "perihelion").utf8.count <= 60_000 && many.link(scheme: "perihelion").utf8.count > 40_000)
+        let link = FileErrors("src/app.py:3:1: error: a + b & c", in: folder).link(scheme: "perihelion")
         let list = try #require(URLComponents(string: link)?.queryItems?.first?.value)
-        #expect(link.hasPrefix("loom://errors?list=%7B") && !link.contains("+"))
+        #expect(link.hasPrefix("perihelion://errors?list=%7B") && !link.contains("+"))
         #expect(list == "{\"folder\":\"\(folder)\",\"items\":[{\"col\":1,\"kind\":\"error\",\"line\":3,\"message\":\"a + b & c\",\"path\":\"src/app.py\"}]}")
     }
 

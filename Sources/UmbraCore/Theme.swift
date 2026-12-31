@@ -156,6 +156,8 @@ public struct Theme: Sendable, Identifiable {
         ansi = [black.map(RGB.init) ?? ends.0] + normal + [white.map(RGB.init) ?? ends.1] + [RGB(muted)] + strong + [dark ? RGB(text).mixed(RGB(0xffffff), 0.4) : RGB(text).mixed(RGB(background), 0.45)]
     }
 
+    /// The name a theme has now, for one saved before Loom became Perihelion.
+    static func current(_ name: String) -> String { ["Loom Dark": "Perihelion Dark", "Loom Light": "Perihelion Light"][name] ?? name }
     public static func named(_ name: String) -> Theme? { all.first { $0.name == name } }
 
     /// `colors` are red, green, yellow, blue, magenta, cyan.
@@ -182,9 +184,9 @@ public struct Theme: Sendable, Identifiable {
         Theme("Sunset Light", "Hop", dark: false, chrome: 0xfbf4f1, background: 0xffffff, border: 0xead9d3, text: 0x2a1c1a, muted: 0x75605b, accent: 0xc2401d, selection: 0xfbd9cd, ai: 0xa92c66,
               colors: [0xbd2a2a, 0x3b7530, 0x955a00, 0x2f63b8, 0xa13a80, 0x15746c]),
 
-        Theme("Loom Dark", "Loom", dark: true, chrome: 0x0e1222, background: 0x131829, border: 0x252b44, text: 0xdde1ee, muted: 0x7c84a3, accent: 0xe4b65c, selection: 0x2a3462,
+        Theme("Perihelion Dark", "Perihelion", dark: true, chrome: 0x0e1222, background: 0x131829, border: 0x252b44, text: 0xdde1ee, muted: 0x7c84a3, accent: 0xe4b65c, selection: 0x2a3462,
               colors: [0xe2786d, 0xa3c98a, 0xe6c46e, 0x82a6ec, 0xd68bc6, 0x7cc4c9]),
-        Theme("Loom Light", "Loom", dark: false, chrome: 0xe8ebf3, background: 0xfafbfd, border: 0xd6dbe8, text: 0x1b2033, muted: 0x636b86, accent: 0x3d4fb5, selection: 0xd6defb,
+        Theme("Perihelion Light", "Perihelion", dark: false, chrome: 0xe8ebf3, background: 0xfafbfd, border: 0xd6dbe8, text: 0x1b2033, muted: 0x636b86, accent: 0x3d4fb5, selection: 0xd6defb,
               colors: [0xb4443a, 0x3e7a39, 0x94680a, 0x2f53b2, 0x9c3f8c, 0x23737c]),
 
         Theme("Dracula", "Popular", dark: true, chrome: 0x21222c, background: 0x282a36, border: 0x3a3c4e, text: 0xf8f8f2, muted: 0x7f8bb8, accent: 0xbd93f9, selection: 0x44475a,

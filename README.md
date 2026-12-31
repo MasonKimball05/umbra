@@ -1,6 +1,6 @@
 # Umbra
 
-A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/MasonKimball05/homebase), [Hop](https://github.com/MasonKimball05/hop), [Eclipse](https://github.com/MasonKimball05/Eclipse) and Loom.
+A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/MasonKimball05/homebase), [Hop](https://github.com/MasonKimball05/hop), [Eclipse](https://github.com/MasonKimball05/Eclipse) and [Perihelion](https://github.com/MasonKimball05/Perihelion).
 
 ![Umbra in its Hop layout. A script has failed in the terminal, and the notes on the right suggest what to run next, with a Run button.](docs/pictures/hop.png)
 
@@ -17,7 +17,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Command history** you can search by device and folder, then copy or run again. It's off until you turn it on.
 - **Drop-down terminal.** One key brings a terminal over whatever you're doing.
 - **Themes.** 23 of them, dark and light, from the Theme button.
-- **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Loom, and open things in Umbra from any of them.
+- **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Perihelion, and open things in Umbra from any of them.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
 Umbra is new: this is version 0.9.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
@@ -57,7 +57,7 @@ The arrow on a tab opens its menu: rename, split, share with AI, move or close. 
 | Save the open file | ⌘S | Ctrl+S |
 | Web apps | ⇧⌘B | Ctrl+Shift+B |
 | Run on several devices | ⇧⌘R | Ctrl+Shift+R |
-| Ask Claude in Hop / open in Loom | ⇧⌘H / ⇧⌘L | Ctrl+Shift+H / Ctrl+Shift+L |
+| Ask Claude in Hop / open in Perihelion | ⇧⌘H / ⇧⌘L | Ctrl+Shift+H / Ctrl+Shift+L |
 | Share with AIs | ⇧⌘A | Ctrl+Shift+A |
 | Sidebar / notes | ⌃⌘S / ⌥⌘0 | F9 / F10 |
 | Settings | ⌘, | Ctrl+, |
@@ -74,17 +74,17 @@ These use the system's `ssh`, and need a key: passwords only work in a terminal.
 
 **One snippet, several devices.** Choose **Run on Several Devices**, tick the devices and press Run. It runs without a terminal, so it can't answer a question such as `sudo` asking for a password. **Stop** ends it on this computer. On another device it closes the connection, and the command may go on there.
 
-## With Hop, Eclipse and Loom
+## With Hop, Eclipse and Perihelion
 
 Each part shows only if that app is on the same computer and takes links.
 
 **Ask Claude in Hop.** Select some text in a terminal, or nothing to use what the last command printed, then choose **Send To** > **Ask Claude in Hop**. Hop opens with the text attached, up to 20,000 letters. Known kinds of secrets are hidden first, but look it over: nothing goes to Claude until you press Return in Hop.
 
-**Open in Loom.** The same menu opens the folder you're in. Select a file name first, with a line if you like (`src/app.py:12`), to open that. In Files, right-click a file on this computer.
+**Open in Perihelion.** The same menu opens the folder you're in. Select a file name first, with a line if you like (`src/app.py:12`), to open that. In Files, right-click a file on this computer. Perihelion used to be called Loom, and an older Loom works too.
 
-**Files in what's printed.** Hold ⌘ (Ctrl on Ubuntu) and click a file's name in a terminal on this computer, such as `src/app.py:12:5` or `File "views.py", line 12`. It opens in Loom at that line, if the file is there.
+**Files in what's printed.** Hold ⌘ (Ctrl on Ubuntu) and click a file's name in a terminal on this computer, such as `src/app.py:12:5` or `File "views.py", line 12`. It opens in Perihelion at that line, if the file is there.
 
-**Show Errors in Loom.** After a command fails, **Send To** offers this. Loom lists the files and lines the command named. Umbra sends up to 200, never the command itself, and hides known kinds of secrets first. It needs command marks.
+**Show Errors in Perihelion.** After a command fails, **Send To** offers this. Perihelion lists the files and lines the command named. Umbra sends up to 200, never the command itself, and hides known kinds of secrets first. It needs command marks.
 
 **Pages in Eclipse.** In Settings, under **Your Other Apps**, choose Eclipse for web pages and type the name of a Space, or leave it empty for the one you're in. If Eclipse has no Space by that name, the page doesn't open. Eclipse also sees which web apps you have open through Umbra: their names, devices and ports.
 

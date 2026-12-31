@@ -213,7 +213,7 @@ import UmbraCore
         check("Tell me when Claude or another program needs me", now.tellsWhenNeeded) { workspace.settings.tellsWhenNeeded = $0 }
         add(label("Alerts come only when you're looking elsewhere.", "muted", "detail", wraps: true), to: all)
         start(.apps)
-        if workspace.apps.isEmpty { add(label("Umbra works with Hop, Eclipse and Loom. None of them is on this computer.", "muted", wraps: true), to: all) } else {
+        if workspace.apps.isEmpty { add(label("Umbra works with Hop, Eclipse and Perihelion. None of them is on this computer.", "muted", wraps: true), to: all) } else {
             if workspace.apps.contains(.eclipse) {
                 let (spaceRow, space) = field("Space in Eclipse", now.eclipseSpace, "The one you're in")
                 on(space, "changed") { workspace.settings.eclipseSpace = text(of: space) }

@@ -67,7 +67,7 @@ import UmbraCore
             shares.append(share.button)
             return [split.words, share.words]
         }
-        /// To Hop and Loom, if they're here.
+        /// To Hop and Perihelion, if they're here.
         func sendButton() -> (button: Widget, words: Widget) {
             let send = worded(image("mail-forward-symbolic"), "Send To", "Send what you've selected, or the last output, to another app") { button in act { me in openMenu(button, me.workspace.sending.map { one in .item(one.title) { one.run() } }) } }
             gtk_widget_set_valign(send.button, GTK_ALIGN_CENTER)
@@ -865,7 +865,7 @@ import UmbraCore
             case GDK_KEY_f: showFind()
             case GDK_KEY_n: edit(host: nil)
             case GDK_KEY_h where workspace.apps.contains(.hop): workspace.askHop()
-            case GDK_KEY_l where workspace.canOpenInLoom: workspace.openInLoom()
+            case GDK_KEY_l where workspace.canOpenInPerihelion: workspace.openInPerihelion()
             case GDK_KEY_b: workspace.showWebApps()
             case GDK_KEY_r: workspace.showRuns()
             case GDK_KEY_m: showOverview()
