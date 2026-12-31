@@ -155,12 +155,12 @@ struct SideFoot: View {
             Rectangle().fill(model.theme.text.color.opacity(0.12)).frame(height: 1).padding(.horizontal, 8).padding(.bottom, 6)
             if model.workspace.updater.topButton != nil { UpdateButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
             if model.workspace.nextButton != nil { NextButton(fills: true).padding(.horizontal, 4).padding(.bottom, 6) }
-            Button { model.showOverview() } label: { SideLabel(icon: "rectangle.stack", title: "All Terminals") }.buttonStyle(.plain).help("What each is doing, and where (⇧⌘M)")
-            Button { model.showHistory() } label: { SideLabel(icon: "clock.arrow.circlepath", title: "Command History") }.buttonStyle(.plain).help("Find a command and run it again (⇧⌘Y)")
-            Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help("Browse files (⇧⌘E)")
-            Button { model.workspace.showWebApps() } label: { SideLabel(icon: "globe", title: "Web Apps") }.buttonStyle(.plain).help("Open what runs on your other devices in your browser (⇧⌘B)")
+            Button { model.showOverview() } label: { SideLabel(icon: "rectangle.stack", title: "All Terminals") }.buttonStyle(.plain).help(model.tip("What each is doing, and where", .allTerminals))
+            Button { model.showHistory() } label: { SideLabel(icon: "clock.arrow.circlepath", title: "Command History") }.buttonStyle(.plain).help(model.tip("Find a command and run it again", .history))
+            Button { model.workspace.openFiles() } label: { SideLabel(icon: "folder", title: "Files") }.buttonStyle(.plain).help(model.tip("Browse files", .files))
+            Button { model.workspace.showWebApps() } label: { SideLabel(icon: "globe", title: "Web Apps") }.buttonStyle(.plain).help(model.tip("Open what runs on your other devices in your browser", .webApps))
             ThemeMenu { SideLabel(icon: "paintpalette", title: "Theme") }
-            Button { model.showSettings() } label: { SideLabel(icon: "gearshape", title: "Settings") }.buttonStyle(.plain).help("Settings (⌘,)")
+            Button { model.showSettings() } label: { SideLabel(icon: "gearshape", title: "Settings") }.buttonStyle(.plain).help(model.tip("Settings", .settings))
         }.padding(.horizontal, 6).padding(.bottom, 8)
     }
 }
@@ -197,6 +197,6 @@ struct TabClose: View {
     var body: some View {
         Button { model.workspace.close(tab: index) } label: {
             Image(systemName: "xmark").font(.system(size: 8.5, weight: .bold)).foregroundStyle(color.color).frame(width: 18, height: 18).background(Circle().fill(color.color.opacity(isHovered ? 0.25 : 0))).contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { isHovered = $0 }.help("Close this tab (⌘W)").accessibilityLabel("Close \(title)")
+        }.buttonStyle(.plain).onHover { isHovered = $0 }.help(model.tip("Close this tab", .close)).accessibilityLabel("Close \(title)")
     }
 }

@@ -13,8 +13,6 @@ import UmbraCore
         next = button(Workspace.nextHelp, "main", "compact") { [unowned owner] in owner.workspace.goToNext() }
         reopen = button("Reopen Closed Tab", "plain", "compact") { [unowned owner] in owner.workspace.reopenTab(); owner.comeForward() }
         super.init("All Terminals", owner, width: 620, height: 500, closed: closed)
-        gtk_widget_set_tooltip_text(next, "\(Workspace.nextHelp) (Ctrl+Shift+J)")
-        gtk_widget_set_tooltip_text(reopen, "With a new shell (Ctrl+Shift+Z)")
         add(row(8, grows(words), next), to: body)
         add(grows(scrolls(list), down: true), to: body)
         add(row(8, button("Command History", "plain", "compact") { [unowned owner] in owner.showHistory() }, reopen), to: body)
@@ -24,6 +22,8 @@ import UmbraCore
     func draw() {
         let workspace = owner.workspace, all = workspace.glances
         gtk_label_set_text(the(words), Workspace.words(all))
+        gtk_widget_set_tooltip_text(next, workspace.settings.tip(Workspace.nextHelp, .nextForYou))
+        gtk_widget_set_tooltip_text(reopen, workspace.settings.tip("With a new shell", .reopenTab))
         gtk_widget_set_sensitive(next, workspace.nextButton == nil ? 0 : 1)
         gtk_widget_set_sensitive(reopen, workspace.canReopen ? 1 : 0)
         // New rows only when there are other terminals, so a press isn't lost while a time counts up.
@@ -177,12 +177,12 @@ import UmbraCore
     func letGo() { empty(holder); shown = nil }
 
     private func press(_ key: guint, _ state: guint) -> Bool {
-        guard state & GDK_CONTROL_MASK.rawValue != 0, state & GDK_SHIFT_MASK.rawValue != 0, state & GDK_ALT_MASK.rawValue == 0, let session = owner.workspace.dropDown else { return false }
+        guard let keys = Keys(key, state), let session = owner.workspace.dropDown else { return false }
         let terminal = owner.pane(session).terminal
-        switch Int32(gdk_keyval_to_lower(key)) {
-        case GDK_KEY_c: vte_terminal_copy_clipboard_format(the(terminal), VTE_FORMAT_TEXT)
-        case GDK_KEY_v: vte_terminal_paste_clipboard(the(terminal))
-        case GDK_KEY_w: hide()
+        switch keys {
+        case Keys([.control, .shift], "c"): vte_terminal_copy_clipboard_format(the(terminal), VTE_FORMAT_TEXT)
+        case Keys([.control, .shift], "v"): vte_terminal_paste_clipboard(the(terminal))
+        case owner.workspace.settings.keys(for: .close): hide()
         default: return false
         }
         return true

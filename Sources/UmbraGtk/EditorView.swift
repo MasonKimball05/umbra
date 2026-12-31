@@ -10,12 +10,13 @@ import UmbraCore
     private var reading = 0, problemNow: String?, isFilling = false
     private var buffer: UnsafeMutablePointer<GtkTextBuffer> { gtk_text_view_get_buffer(the(view)) }
 
+    func tips(_ settings: Preferences) { gtk_widget_set_tooltip_text(save, settings.tip("Save", .saveFile)) }
+
     init(_ document: TextDocument) {
         self.document = document
         again = button("Read Again", "plain", "compact") { document.reload() }
         save = button("Save", "main", "compact") { document.save() }
         gtk_widget_set_tooltip_text(again, "Show the file as it is now")
-        gtk_widget_set_tooltip_text(save, "Save (Ctrl+S)")
         scroller = grows(scrolls(view), down: true)
         gtk_text_view_set_monospace(the(view), 1)
         gtk_text_view_set_wrap_mode(the(view), GTK_WRAP_WORD_CHAR)

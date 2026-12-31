@@ -55,8 +55,8 @@ struct Island: View {
             let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { Chip(index: $0, tab: $1, theme: theme, isNamed: isNamed, longest: longest) } }
             if isNamed || (count - 1) * 38 + 190 <= most { all.fixedSize() } else { ScrollView(.horizontal, showsIndicators: false) { all }.frame(width: most) }
             if isOpen { Spacer(minLength: 0) }
-            IconButton(name: "plus", help: "New tab (⌘T)", on: theme) { workspace.newTab(); close() }
-            IconButton(name: isOpen ? "chevron.up" : "magnifyingglass", help: isOpen ? "Close (Escape)" : "Search or connect (⇧⌘P)", on: theme) { model.showsPalette.toggle() }
+            IconButton(name: "plus", help: model.tip("New tab", .newTab), on: theme) { workspace.newTab(); close() }
+            IconButton(name: isOpen ? "chevron.up" : "magnifyingglass", help: isOpen ? "Close (Escape)" : model.tip("Search or connect", .palette), on: theme) { model.showsPalette.toggle() }
         }.padding(.leading, 10).padding(.trailing, 8).frame(height: 38)
     }
 
@@ -183,7 +183,7 @@ struct HopBar: View {
     var body: some View {
         HStack(spacing: 2) {
             BarButton(icon: "network", title: "Devices", help: "Open a terminal or files on another computer", showsWords: showsWords) { model.openIsland(.places) }
-            BarButton(icon: "folder", title: "Files", help: "Copy files between your devices (⇧⌘E)", showsWords: showsWords) { model.workspace.openFiles() }
+            BarButton(icon: "folder", title: "Files", help: model.tip("Copy files between your devices", .files), showsWords: showsWords) { model.workspace.openFiles() }
             BarButton(icon: "text.badge.plus", title: "Snippets", help: "Commands you use often", showsWords: showsWords) { model.openIsland(.snippets) }
             // On this side, which has the most room.
             UpdateButton(showsWords: model.workspace.nextButton == nil || width >= CGFloat(Look.leastNext)).padding(.leading, 4)
@@ -192,7 +192,7 @@ struct HopBar: View {
             TerminalButtons(showsWords: showsWords, hasSplit: false)
             SendButton(showsWords: showsWords)
             ThemeMenu { BarLabel(icon: "paintpalette", title: "Theme", showsWords: showsWords) }.fixedSize()
-            BarButton(icon: "gearshape", title: "Settings", help: "Settings (⌘,)", showsWords: showsWords) { model.showSettings() }
+            BarButton(icon: "gearshape", title: "Settings", help: model.tip("Settings", .settings), showsWords: showsWords) { model.showSettings() }
         }.padding(.leading, 80).padding(.trailing, 10)
     }
 }

@@ -98,6 +98,7 @@ import UmbraCore
     private unowned let owner: AppWindow
     private let stack = gtk_stack_new()!, news: UpdateStatus, newsButtons = row(6)
     private var sideButtons: [(SettingsPage, Widget)] = [], drawnActions: [String] = []
+    private var keyRows: [(one: Shortcut, keys: Widget, reset: Widget, change: Widget, asks: Widget, words: Widget, take: Widget, none: Widget)] = [], resetAll = gtk_button_new()!
     private var themeButtons: [(Theme, Widget)] = [], layoutButtons: [(Layout, Widget)] = [], iconButtons: [(AppIcon, Widget)] = []
 
     /// Beside the app, wherever it's installed.
@@ -114,7 +115,8 @@ import UmbraCore
         gtk_window_set_titlebar(the(window), gtk_header_bar_new())
         gtk_window_set_transient_for(the(window), the(owner.window))
         gtk_window_set_default_size(the(window), 780, 600)
-        on(window, "destroy", closed)
+        on(window, "destroy") { closed(); workspace.shortcuts.cancel() }
+        umbra_on_key(window, { data, key, state in MainActor.assumeIsolated { Unmanaged<SettingsWindow>.fromOpaque(data!).takeUnretainedValue().press(key, state) ? 1 : 0 } }, Unmanaged.passUnretained(self).toOpaque())
         // The page being filled.
         var all = column(12)
         func start(_ page: SettingsPage) {
@@ -207,6 +209,28 @@ import UmbraCore
             for one in workspace.canLast { check(one.name, workspace.lasts(on: one.id)) { workspace.setLasts($0, on: one.id) } }
             add(label("For new terminals. The device needs tmux 3.2 or later. Umbra reconnects by itself, and closing the tab ends the terminal there too.", "muted", "detail", wraps: true), to: all)
         }
+        start(.shortcuts)
+        let picker = workspace.shortcuts
+        for group in Shortcut.Group.allCases {
+            add(label(group.rawValue, "title"), to: all)
+            for one in Shortcut.here where one.group == group && workspace.has(one) {
+                func small(_ title: String, _ run: @escaping @MainActor () -> Void) -> Widget { let one = button(title, "plain", "compact", run: run); gtk_widget_set_valign(one, GTK_ALIGN_CENTER); return one }
+                let keys = label(""), reset = small("Reset") { picker.useUsual(one) }, change = small("Change…") { picker.start(one) }
+                gtk_widget_set_tooltip_text(reset, "Back to \(one.usual?.title ?? "none")")
+                umbra_call(reset, "Reset \(one.title)")
+                umbra_call(change, "Change \(one.title)")
+                let words = label("", wraps: true), take = small("Use It Here") { picker.take() }, none = small("Use No Keys") { picker.useNone() }
+                let asks = row(8, grows(words), take, none, small("Cancel") { picker.cancel() })
+                add(column(6, row(8, grows(label(one.title)), keys, reset, change), asks), to: all)
+                keyRows.append((one, keys, reset, change, asks, words, take, none))
+            }
+        }
+        add(label("Drop-down terminal", "title"), to: all)
+        add(row(8, grows(label("Ubuntu keeps its key, in the desktop's own keyboard settings.", "muted", wraps: true)), button("Open Terminals", "plain", "compact") { [unowned self] in show(.terminals) }), to: all)
+        add(label("Always the same", "title"), to: all)
+        add(label(Shortcut.fixedWords, "muted", wraps: true), to: all)
+        resetAll = button("Reset All…", "plain", "compact") { picker.reset() }
+        add(row(0, grows(row()), resetAll), to: all)
         start(.alerts)
         check("Tell me when a long command finishes or fails", now.tellsWhenDone) { workspace.settings.tellsWhenDone = $0 }
         add(choice("Long means more than", Preferences.lengths.map(\.1), Preferences.lengths.firstIndex { $0.0 == now.longCommand } ?? 1) { workspace.settings.longCommand = Preferences.lengths[$0].0 }, to: all)
@@ -288,7 +312,23 @@ import UmbraCore
     }
 
     func present() { gtk_window_present(the(window)) }
+    /// New keys for a shortcut, while it waits for them. Before anything else here sees them, such as Escape.
+    private func press(_ key: guint, _ state: guint) -> Bool {
+        let picker = owner.workspace.shortcuts
+        guard picker.picking != nil else { return false }
+        // Shift, Ctrl and the like by themselves are only the start.
+        if (0xffe1...0xffee).contains(key) || (0xfe01...0xfe13).contains(key) { return true }
+        switch Int32(key) {
+        case GDK_KEY_Escape: picker.cancel()
+        case GDK_KEY_Return, GDK_KEY_KP_Enter: return picker.answer()
+        // To move between the buttons and press them.
+        case GDK_KEY_Tab, GDK_KEY_ISO_Left_Tab, GDK_KEY_space: return false
+        default: picker.press(Keys(key, state))
+        }
+        return true
+    }
     func show(_ page: SettingsPage) {
+        if page != .shortcuts { owner.workspace.shortcuts.cancel() }
         owner.settingsPage = page
         gtk_stack_set_visible_child_name(the(stack), page.rawValue)
         draw()
@@ -304,6 +344,21 @@ import UmbraCore
         }
         func mark(_ tile: Widget, _ isChosen: Bool) { if isChosen { gtk_widget_add_css_class(tile, "chosen") } else { gtk_widget_remove_css_class(tile, "chosen") } }
         for (page, one) in sideButtons { mark(one, page == owner.settingsPage) }
+        let picker = owner.workspace.shortcuts
+        for one in keyRows {
+            let keys = now.keys(for: one.one), isPicking = picker.picking == one.one
+            gtk_label_set_text(the(one.keys), keys?.title ?? "None")
+            if keys == nil { gtk_widget_add_css_class(one.keys, "muted") } else { gtk_widget_remove_css_class(one.keys, "muted") }
+            gtk_widget_set_visible(one.reset, now.isChanged(one.one) && !isPicking ? 1 : 0)
+            gtk_widget_set_sensitive(one.change, isPicking ? 0 : 1)
+            gtk_widget_set_visible(one.asks, isPicking ? 1 : 0)
+            guard isPicking else { continue }
+            gtk_label_set_text(the(one.words), picker.words)
+            if picker.problem == nil { gtk_widget_remove_css_class(one.words, "bad") } else { gtk_widget_add_css_class(one.words, "bad") }
+            gtk_widget_set_visible(one.take, picker.wanted == nil ? 0 : 1)
+            gtk_widget_set_visible(one.none, picker.wanted == nil && keys != nil ? 1 : 0)
+        }
+        gtk_widget_set_sensitive(resetAll, picker.canReset ? 1 : 0)
         for (theme, tile) in themeButtons { mark(tile, theme.name == (theme.isDark ? now.darkTheme : now.lightTheme)) }
         for (layout, tile) in layoutButtons { mark(tile, layout == now.layout) }
         for (icon, tile) in iconButtons { mark(tile, icon == now.icon) }
@@ -316,6 +371,7 @@ private extension SettingsPage {
         case .appearance: "applications-graphics-symbolic"
         case .layout: "view-grid-symbolic"
         case .terminals: "utilities-terminal-symbolic"
+        case .shortcuts: "input-keyboard-symbolic"
         case .alerts: "preferences-system-notifications-symbolic"
         case .apps: "application-x-addon-symbolic"
         case .ai: "starred-symbolic"

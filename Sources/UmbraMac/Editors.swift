@@ -118,6 +118,7 @@ struct SettingsView: View {
         case .appearance: appearance
         case .layout: layout
         case .terminals: terminals
+        case .shortcuts: ShortcutsPage()
         case .alerts: alerts
         case .apps: apps
         case .ai: ai
@@ -310,6 +311,52 @@ struct LayoutTile: View {
     }
 }
 
+/// Every key, and buttons to change them.
+private struct ShortcutsPage: View {
+    @EnvironmentObject var model: AppModel
+    private var picker: ShortcutPicker { model.workspace.shortcuts }
+
+    var body: some View {
+        ForEach(Shortcut.Group.allCases, id: \.self) { group in
+            let all = Shortcut.here.filter { $0.group == group && model.workspace.has($0) }
+            Section(group.rawValue) { ForEach(all, id: \.self) { one in line(one) } }
+        }
+        Section("From any app") {
+            HStack {
+                Text("Drop-Down Terminal")
+                Spacer()
+                keys(model.workspace.settings.dropDownKey == .off ? nil : model.workspace.settings.dropDownKey.name)
+                Button("Open Terminals") { model.settingsPage = .terminals }
+            }
+        }
+        Section("Always the same") { Text(Shortcut.fixedWords).foregroundStyle(.secondary) }
+        Section { HStack { Spacer(); Button("Reset All…") { picker.reset() }.disabled(!picker.canReset) } }
+    }
+
+    private func keys(_ words: String?) -> some View { Text(words ?? "None").foregroundStyle(words == nil ? .secondary : .primary).padding(.trailing, 6) }
+
+    @ViewBuilder private func line(_ one: Shortcut) -> some View {
+        let settings = model.workspace.settings, isPicking = picker.picking == one
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(one.title)
+                Spacer()
+                keys(settings.keys(for: one)?.title)
+                if settings.isChanged(one), !isPicking { Button("Reset") { picker.useUsual(one) }.help("Back to \(one.usual?.title ?? "none")").accessibilityLabel("Reset \(one.title)") }
+                Button("Change…") { picker.start(one) }.disabled(isPicking).accessibilityLabel("Change \(one.title)")
+            }
+            if isPicking {
+                HStack {
+                    Text(picker.words).foregroundStyle(picker.problem == nil ? model.theme.accent.color : .red).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if picker.wanted != nil { Button("Use It Here") { picker.take() } } else if settings.keys(for: one) != nil { Button("Use No Keys") { picker.useNone() } }
+                    Button("Cancel") { picker.cancel() }
+                }
+            }
+        }
+    }
+}
+
 /// Its own view, so it's drawn again when it's chosen or left.
 private struct SettingsRow: View {
     let page: SettingsPage, isChosen: Bool, light: UpdateLight, theme: Theme
@@ -329,6 +376,7 @@ private extension SettingsPage {
         case .appearance: "paintpalette"
         case .layout: "macwindow"
         case .terminals: "terminal"
+        case .shortcuts: "keyboard"
         case .alerts: "bell"
         case .apps: "square.grid.2x2"
         case .ai: "sparkles"

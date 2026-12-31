@@ -22,9 +22,9 @@ struct EclipseSide: View {
                     Image(systemName: "magnifyingglass").font(.system(size: 11.5)).foregroundStyle(theme.faint.color)
                     Text("Search or connect")
                     Spacer(minLength: 4)
-                    Text("⇧⌘P").font(.system(size: 11)).foregroundStyle(theme.faint.color)
+                    Text(model.workspace.settings.keys(for: .palette)?.title ?? "").font(.system(size: 11)).foregroundStyle(theme.faint.color)
                 }.font(.system(size: 13)).padding(.horizontal, 11).frame(height: 36).background(RoundedRectangle(cornerRadius: 10).fill(theme.hover)).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Search or connect (⇧⌘P)").accessibilityLabel("Search or connect").padding(.horizontal, 10)
+            }.buttonStyle(.plain).help(model.tip("Search or connect", .palette)).accessibilityLabel("Search or connect").padding(.horizontal, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
@@ -36,7 +36,7 @@ struct EclipseSide: View {
                     Button { workspace.newTab() } label: {
                         HStack(spacing: 10) { Image(systemName: "plus").font(.system(size: 13)).frame(width: 20); Text("New Tab").font(.system(size: 13)); Spacer() }
                             .foregroundStyle(theme.faint.color).padding(.horizontal, 10).frame(height: 36).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("New tab (⌘T)")
+                    }.buttonStyle(.plain).help(model.tip("New tab", .newTab))
                     VStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { TabRow(index: $0, tab: $1) } }
                     PlacesList(parts: [.workspaces])
                 }.padding(.horizontal, 6).padding(.bottom, 8)
@@ -50,28 +50,28 @@ struct EclipseSide: View {
         let workspace = model.workspace
         return VStack(spacing: 6) {
             WindowDrag().frame(height: CGFloat(Look.topBar) - 6)
-            IconButton(name: "magnifyingglass", help: "Search or connect (⇧⌘P)", size: 15) { model.showsPalette = true }
+            IconButton(name: "magnifyingglass", help: model.tip("Search or connect", .palette), size: 15) { model.showsPalette = true }
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 6) {
                     ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { TabRow(index: $0, tab: $1, isRail: true) }
-                    IconButton(name: "plus", help: "New tab (⌘T)", size: 14) { workspace.newTab() }
+                    IconButton(name: "plus", help: model.tip("New tab", .newTab), size: 14) { workspace.newTab() }
                     Rectangle().fill(model.theme.text.color.opacity(0.14)).frame(width: 34, height: 1).padding(.vertical, 6)
                     ForEach(workspace.devices) { DeviceTile(device: $0, showsName: false).frame(width: 44) }
                 }.frame(maxWidth: .infinity)
             }
             UpdateButton(showsWords: false)
             NextButton(showsWords: false)
-            IconButton(name: "rectangle.stack", help: "All terminals (⇧⌘M)") { model.showOverview() }
+            IconButton(name: "rectangle.stack", help: model.tip("All terminals", .allTerminals)) { model.showOverview() }
             TerminalButtons(isDown: true)
             SendButton(showsWords: false)
-            IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }
+            IconButton(name: "folder", help: model.tip("Browse files", .files)) { workspace.openFiles() }
             ThemeMenu { BarLabel(icon: "paintpalette", title: "Theme", showsWords: false) }.fixedSize()
-            IconButton(name: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
+            IconButton(name: "gearshape", help: model.tip("Settings", .settings)) { model.showSettings() }
             if !isForced { toggle }
         }.padding(.bottom, 8)
     }
 
-    private var toggle: some View { IconButton(name: "sidebar.left", help: isRail ? "Show the whole sidebar (⌃⌘S)" : "Show only icons (⌃⌘S)") { model.workspace.settings.showsSidebar.toggle() } }
+    private var toggle: some View { IconButton(name: "sidebar.left", help: model.tip(isRail ? "Show the whole sidebar" : "Show only icons", .sidebar)) { model.workspace.settings.showsSidebar.toggle() } }
 
     private struct DeviceTile: View {
         @EnvironmentObject var model: AppModel
@@ -141,8 +141,8 @@ struct TerminalButtons: View {
     var body: some View {
         let workspace = model.workspace, layout = isDown ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 2))
         layout {
-            if hasSplit, workspace.session != nil { BarButton(icon: "square.split.2x1", title: "Split", help: "Split: two terminals side by side (⌘D)", showsWords: showsWords) { workspace.split(.sideBySide) } }
-            if let session = workspace.session, session.canShare { BarButton(icon: "sparkles", title: "Share with AI", help: "Let AIs read this terminal and suggest commands (⇧⌘A)", showsWords: showsWords) { workspace.askToShare(session) } }
+            if hasSplit, workspace.session != nil { BarButton(icon: "square.split.2x1", title: "Split", help: model.tip("Split: two terminals side by side", .splitSide), showsWords: showsWords) { workspace.split(.sideBySide) } }
+            if let session = workspace.session, session.canShare { BarButton(icon: "sparkles", title: "Share with AI", help: model.tip("Let AIs read this terminal and suggest commands", .shareAI), showsWords: showsWords) { workspace.askToShare(session) } }
         }
     }
 }

@@ -15,7 +15,7 @@ struct NotesView: View {
                 HStack(spacing: 6) {
                     Text(session.suggestedBy != nil ? "From another app" : notes.author.isEmpty ? session.openedBy ?? "Notes" : "Notes from \(notes.author)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Spacer()
-                    IconButton(name: "sidebar.right", help: "Hide the notes (⌥⌘0)") { model.showsNotes = false }
+                    IconButton(name: "sidebar.right", help: model.tip("Hide the notes", .notes)) { model.showsNotes = false }
                 }
                 if session.isShared { ModeSwitch(session: session) }
                 if let source = session.suggestedSource { Text(source).font(.system(size: 12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }

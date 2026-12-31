@@ -115,6 +115,7 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) lazy var updater = Updater(self)
     public private(set) lazy var webApps = WebApps { [weak self] in self?.publish(); self?.changed() } show: { [weak self] in self?.window?.open($0) }
     public private(set) lazy var runs = SnippetRuns { [weak self] in self?.changed() }
+    public private(set) lazy var shortcuts = ShortcutPicker(self)
     var isOpen: Bool { isTicking }
     public private(set) lazy var history = CommandHistory { [weak self] in self?.changed() }
     /// The terminal that comes over other apps. It isn't in a tab.

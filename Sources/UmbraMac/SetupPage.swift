@@ -67,7 +67,7 @@ struct SetupPage: View {
         case .devices: devices(theme)
         case .terminals: terminals(theme)
         case .apps: apps(theme)
-        case .ready: list(SetupStep.places(theme.layout), theme)
+        case .ready: list(SetupStep.places(model.workspace.settings), theme)
         }
     }
 

@@ -47,7 +47,7 @@ import UmbraCore
         case .devices: devices()
         case .terminals: terminals()
         case .apps: apps()
-        case .ready: rows(SetupStep.places(owner.workspace.settings.layout))
+        case .ready: rows(SetupStep.places(owner.workspace.settings))
         }
         if step != .ready {
             let skip = button("Skip Setup", "plain") { [unowned self] in finish() }

@@ -47,19 +47,15 @@ public enum SetupStep: Int, CaseIterable, Identifiable, Sendable {
     ]
 
     /// On the last one: what to do, and how.
-    public static func places(_ layout: Layout) -> [(title: String, words: String)] {
-        #if os(macOS)
-        let keys = (find: "⇧⌘P", tab: "⌘T", all: "⇧⌘M", settings: "⌘,")
-        #else
-        let keys = (find: "Ctrl+Shift+P", tab: "Ctrl+Shift+T", all: "Ctrl+Shift+M", settings: "Ctrl+,")
-        #endif
-        let side = layout == .hop ? "The buttons beside the island" : "The list at the side"
+    public static func places(_ settings: Preferences) -> [(title: String, words: String)] {
+        func with(_ words: String, _ one: Shortcut) -> String { settings.keys(for: one).map { "\(words), \($0.title)" } ?? words }
+        let side = settings.layout == .hop ? "The buttons beside the island" : "The list at the side"
         return [
-            ("Find or do anything", "Search or connect, \(keys.find)"),
-            ("Open another terminal", "The + button, \(keys.tab)"),
+            ("Find or do anything", with("Search or connect", .palette)),
+            ("Open another terminal", with("The + button", .newTab)),
             ("Your devices, files and snippets", side),
-            ("See every terminal", "All Terminals, \(keys.all)"),
-            ("Change anything", "Settings, \(keys.settings)"),
+            ("See every terminal", with("All Terminals", .allTerminals)),
+            ("Change anything", with("Settings", .settings)),
         ]
     }
 }

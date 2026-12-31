@@ -28,6 +28,7 @@ import UmbraCore
         window.center()
         window.setFrameAutosaveName("Main")
         NSApp.mainMenu = menu()
+        model.changed = { [weak self] in self?.useShortcuts(); self?.watchKeys() }
         if workspace.settings.icon != .earthshine { Icon.show(workspace.settings.icon); Icon.restore(workspace.settings.icon) }
         model.beginAlerts()
         workspace.begin()
@@ -84,63 +85,69 @@ import UmbraCore
             item.tag = tag
             return item
         }
-        let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!), right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        /// One whose keys you can change.
+        func item(_ one: Shortcut, _ action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: one.menuTitle, action: action, keyEquivalent: "")
+            shortcuts.append((one, item))
+            return item
+        }
         add("Umbra", [
             item("About \(Umbra.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             item("Check for Updates…", #selector(checkForUpdates)), .separator(),
-            item("Settings…", #selector(showSettings), ","), .separator(),
+            item(.settings, #selector(showSettings)), .separator(),
             item("Hide \(Umbra.name)", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(),
             item("Quit \(Umbra.name)", #selector(NSApplication.terminate(_:)), "q"),
         ])
         add("Shell", [
-            item("New Tab", #selector(newTab), "t"),
-            item("Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]),
-            item("Split Side by Side", #selector(splitSide), "d"),
-            item("Split Top and Bottom", #selector(splitStacked), "d", [.command, .shift]), .separator(),
-            item("Browse Files", #selector(browseFiles), "e", [.command, .shift]),
-            item("Save File", #selector(saveFile), "s"), .separator(),
-            item("Web Apps on Your Devices…", #selector(showWebApps), "b", [.command, .shift]),
-            item("Run on Several Devices…", #selector(showRuns), "r", [.command, .shift]),
-            item("Command History…", #selector(showHistory), "y", [.command, .shift]), .separator(),
-            item("Ask Claude in Hop", #selector(askHop), "h", [.command, .shift]),
-            item("Open in Perihelion", #selector(openInPerihelion), "l", [.command, .shift]),
-            item("Show Errors in Perihelion", #selector(showErrors), ""), .separator(),
-            item("Save Tabs as Workspace…", #selector(saveTabs)),
-            item("New Host…", #selector(newHost), "n", [.command, .shift]), .separator(),
-            item("Share with AIs…", #selector(toggleAI), "a", [.command, .shift]),
+            item(.newTab, #selector(newTab)),
+            item(.reopenTab, #selector(reopenTab)),
+            item(.splitSide, #selector(splitSide)),
+            item(.splitStacked, #selector(splitStacked)), .separator(),
+            item(.files, #selector(browseFiles)),
+            item(.saveFile, #selector(saveFile)), .separator(),
+            item(.webApps, #selector(showWebApps)),
+            item(.runs, #selector(showRuns)),
+            item(.history, #selector(showHistory)), .separator(),
+            item(.askHop, #selector(askHop)),
+            item(.openInPerihelion, #selector(openInPerihelion)),
+            item(.showErrors, #selector(showErrors)), .separator(),
+            item(.saveTabs, #selector(saveTabs)),
+            item(.newHost, #selector(newHost)), .separator(),
+            item(.shareAI, #selector(toggleAI)),
             item("Set Up Command Marks…", #selector(setUpMarks)), .separator(),
-            item("Close", #selector(closeSession), "w"),
-            item("Close Tab", #selector(closeTab), "w", [.command, .shift]),
+            item(.close, #selector(closeSession)),
+            item(.closeTab, #selector(closeTab)),
         ])
         add("Edit", [
             item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
             item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"), .separator(),
-            item("Find…", #selector(find), "f"),
-            item("Find Next", #selector(findNext), "g"), item("Find Previous", #selector(findPrevious), "g", [.command, .shift]), .separator(),
-            item("Copy Last Output", #selector(copyLastOutput), "c", [.command, .shift]),
-            item("Clear", #selector(clear), "k"),
+            item(.find, #selector(find)),
+            item(.findNext, #selector(findNext)), item(.findPrevious, #selector(findPrevious)), .separator(),
+            item(.copyLastOutput, #selector(copyLastOutput)),
+            item(.clear, #selector(clear)),
         ])
         add("View", [
-            item("Command Palette…", #selector(palette), "p", [.command, .shift]),
-            item("Sidebar", #selector(toggleSidebar), "s", [.command, .control]),
-            item("Notes", #selector(toggleNotes), "0", [.command, .option]), .separator(),
-            item("Bigger", #selector(bigger), "+"), item("Smaller", #selector(smaller), "-"), item("Actual Size", #selector(actualSize), "0"), .separator(),
-            item("Previous Command", #selector(previousCommand), String(UnicodeScalar(NSUpArrowFunctionKey)!)),
-            item("Next Command", #selector(nextCommand), String(UnicodeScalar(NSDownArrowFunctionKey)!)), .separator(),
+            item(.palette, #selector(palette)),
+            item(.sidebar, #selector(toggleSidebar)),
+            item(.notes, #selector(toggleNotes)), .separator(),
+            item(.bigger, #selector(bigger)), item(.smaller, #selector(smaller)), item(.actualSize, #selector(actualSize)), .separator(),
+            item(.previousCommand, #selector(previousCommand)),
+            item(.nextCommand, #selector(nextCommand)), .separator(),
             item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
         add("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), .separator(),
-            item("All Terminals…", #selector(showOverview), "m", [.command, .shift]),
-            item("Next One That Needs Me", #selector(goToNext), "j", [.command, .shift]),
+            item(.allTerminals, #selector(showOverview)),
+            item(.nextForYou, #selector(goToNext)),
             item("Drop-Down Terminal", #selector(toggleDropDown)), .separator(),
-            item("Next Tab", #selector(nextTab), "]", [.command, .shift]), item("Previous Tab", #selector(previousTab), "[", [.command, .shift]),
-            item("Next Split", #selector(nextSplit), right, [.command, .option]), item("Previous Split", #selector(previousSplit), left, [.command, .option]), .separator(),
+            item(.nextTab, #selector(nextTab)), item(.previousTab, #selector(previousTab)),
+            item(.nextSplit, #selector(nextSplit)), item(.previousSplit, #selector(previousSplit)), .separator(),
         ] + (1...9).map { item($0 == 9 ? "Last Tab" : "Tab \($0)", #selector(goToTab), String($0), tag: $0) })
         add("Help", [
+            item("Keyboard Shortcuts…", #selector(showShortcuts)),
             item("Set Up Umbra…", #selector(showSetup)),
             item("What's New", #selector(showNews)), .separator(),
             item("Send Feedback…", #selector(sendFeedback)),
@@ -149,7 +156,46 @@ import UmbraCore
             item("Restore from Backup…", #selector(restoreBackup)), .separator(),
             item("Umbra on GitHub", #selector(openGitHub)),
         ])
+        useShortcuts()
         return main
+    }
+
+    private var shortcuts: [(one: Shortcut, item: NSMenuItem)] = [], drawn: [Keys?] = []
+    private func useShortcuts() {
+        let now = shortcuts.map { workspace.settings.keys(for: $0.one) }
+        guard now != drawn else { return }
+        drawn = now
+        for (index, keys) in now.enumerated() {
+            shortcuts[index].item.keyEquivalent = keys?.equivalent ?? ""
+            shortcuts[index].item.keyEquivalentModifierMask = keys?.flags ?? []
+        }
+    }
+
+    /// While Settings waits for new keys, they mustn't do what they do now.
+    private var keyWatcher: Any?
+    private func watchKeys() {
+        let isPicking = workspace.shortcuts.picking != nil
+        if !isPicking, let old = keyWatcher { NSEvent.removeMonitor(old); keyWatcher = nil }
+        guard isPicking, keyWatcher == nil else { return }
+        keyWatcher = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // On the main thread, always.
+            nonisolated(unsafe) let pressed = event
+            return MainActor.assumeIsolated { self?.picks(pressed) == true } ? nil : event
+        }
+    }
+    private func picks(_ event: NSEvent) -> Bool {
+        let picker = workspace.shortcuts
+        guard picker.picking != nil else { return false }
+        // You've gone elsewhere.
+        guard let settingsWindow, event.window === settingsWindow, settingsWindow.isVisible, model.settingsPage == .shortcuts else { picker.cancel(); return false }
+        switch event.keyCode {
+        case 53: picker.cancel()
+        case 36, 76: return picker.answer()
+        // To move between the buttons and press them.
+        case 48, 49: return false
+        default: if !event.isARepeat { picker.press(Keys(event)) }
+        }
+        return true
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -183,6 +229,7 @@ import UmbraCore
     @objc func openGitHub() { model.open("https://github.com/MasonKimball05/umbra") }
     @objc func newTab() { workspace.newTab(); if model.isDropDownInFront { model.comeForward() } else { model.focusTerminal() } }
     @objc func reopenTab() { workspace.reopenTab(); model.comeForward() }
+    @objc func showShortcuts() { model.showSettings(.shortcuts) }
     @objc func showSetup() { model.showSetup() }
     @objc func showOverview() { model.showOverview() }
     @objc func showHistory() { model.showHistory() }
@@ -233,6 +280,26 @@ import UmbraCore
             settingsWindow = new
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+}
+
+private extension Keys {
+    static let arrows = ["up": NSUpArrowFunctionKey, "down": NSDownArrowFunctionKey, "left": NSLeftArrowFunctionKey, "right": NSRightArrowFunctionKey, "pageup": NSPageUpFunctionKey, "pagedown": NSPageDownFunctionKey, "home": NSHomeFunctionKey, "end": NSEndFunctionKey]
+        .merging((1...12).map { ("f\($0)", NSF1FunctionKey + $0 - 1) }) { $1 }
+
+    /// The key as it is without Shift, and as ⌘ makes it on keyboards for other alphabets.
+    init?(_ event: NSEvent) {
+        guard let letter = event.characters(byApplyingModifiers: .command)?.unicodeScalars.first else { return nil }
+        let flags = event.modifierFlags
+        var held = Held()
+        for (flag, one) in [(NSEvent.ModifierFlags.control, Held.control), (.option, .alt), (.shift, .shift), (.command, .command)] where flags.contains(flag) { held.insert(one) }
+        self.init(held, Self.arrows.first { $0.value == Int(letter.value) }?.key ?? String(letter))
+    }
+    var equivalent: String { Self.arrows[key].flatMap { UnicodeScalar($0) }.map { String($0) } ?? key }
+    var flags: NSEvent.ModifierFlags {
+        var all: NSEvent.ModifierFlags = []
+        for (one, flag) in [(Held.control, NSEvent.ModifierFlags.control), (.alt, .option), (.shift, .shift), (.command, .command)] where held.contains(one) { all.insert(flag) }
+        return all
     }
 }
 

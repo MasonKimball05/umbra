@@ -16,6 +16,12 @@ static inline void umbra_on(gpointer object, const char *signal, UmbraCall call,
 
 typedef struct { UmbraKey key; UmbraText text; UmbraPoint point; gpointer data; } UmbraHook;
 static gboolean umbra_key_pressed(GtkEventControllerKey *c, guint key, guint code, GdkModifierType state, gpointer hook) {
+    // The key itself, not the sign that Shift makes of it.
+    GdkEvent *event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(c));
+    if ((state & GDK_SHIFT_MASK) && event) {
+        guint plain = 0;
+        if (gdk_display_translate_key(gdk_event_get_display(event), code, state & ~GDK_SHIFT_MASK, gdk_key_event_get_layout(event), &plain, NULL, NULL, NULL) && plain) key = plain;
+    }
     return ((UmbraHook *)hook)->key(((UmbraHook *)hook)->data, key, state & gtk_accelerator_get_default_mod_mask());
 }
 /// Keys before the focused widget sees them. The call returns whether it took the key.

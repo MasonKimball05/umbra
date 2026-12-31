@@ -126,13 +126,14 @@ extension Updater {
 
 /// The pages of Settings, in their order.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case appearance, layout, terminals, alerts, apps, ai, updates, help
+    case appearance, layout, terminals, shortcuts, alerts, apps, ai, updates, help
     public var id: Self { self }
     public var title: String {
         switch self {
         case .appearance: "Appearance"
         case .layout: "Layout and Icon"
         case .terminals: "Terminals"
+        case .shortcuts: "Shortcuts"
         case .alerts: "Alerts"
         case .apps: "Your Other Apps"
         case .ai: "AI"
@@ -146,6 +147,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "Themes and text"
         case .layout: "Where things are, and Umbra's icon"
         case .terminals: "Tabs, command history, the drop-down and lasting connections"
+        case .shortcuts: "See every key, and change them"
         case .alerts: "When Umbra tells you something"
         case .apps: "Hop, Eclipse and Perihelion"
         case .ai: "Let Claude Code use Umbra"

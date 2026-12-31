@@ -110,6 +110,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var keepsHistory = false
     /// The key that shows the drop-down terminal from any app, on the Mac.
     public var dropDownKey = DropDownKey.off
+    /// Only the ones you changed, each system's by itself. Empty for no keys.
+    var shortcuts: [String: String] = [:]
 
     public init() {}
 
@@ -141,6 +143,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         snippetsInHop = value(.snippetsInHop, snippetsInHop)
         keepsHistory = value(.keepsHistory, keepsHistory)
         dropDownKey = value(.dropDownKey, dropDownKey)
+        shortcuts = value(.shortcuts, shortcuts)
     }
 
     /// The choices for `longCommand`.

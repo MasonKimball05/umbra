@@ -7,13 +7,13 @@ struct Sidebar: View {
     var body: some View {
         let theme = model.theme, workspace = model.workspace
         VStack(spacing: 0) {
-            HStack(spacing: 0) { WindowDrag(); IconButton(name: "sidebar.left", help: "Hide the sidebar (⌃⌘S)") { workspace.settings.showsSidebar = false } }.frame(height: CGFloat(Look.topBar)).padding(.trailing, 8)
+            HStack(spacing: 0) { WindowDrag(); IconButton(name: "sidebar.left", help: model.tip("Hide the sidebar", .sidebar)) { workspace.settings.showsSidebar = false } }.frame(height: CGFloat(Look.topBar)).padding(.trailing, 8)
             Button { model.showsPalette = true } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11))
                     Text("Search or connect")
                     Spacer()
-                    Text("⇧⌘P").font(.system(size: 11))
+                    Text(model.workspace.settings.keys(for: .palette)?.title ?? "").font(.system(size: 11))
                 }.font(.system(size: 12.5)).foregroundStyle(theme.faint.color).padding(.horizontal, 9).frame(height: 30)
                     .background(RoundedRectangle(cornerRadius: 8).fill(theme.background.color)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.border.color)).contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.horizontal, 10)

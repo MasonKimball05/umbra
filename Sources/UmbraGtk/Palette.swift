@@ -86,7 +86,7 @@ import UmbraCore
         empty(list)
         switch page {
         case .home:
-            let doors = row(8)
+            let doors = row(8), settings = workspace.settings
             @MainActor func door(_ title: String, _ help: String, isOn: Bool = true, _ run: @escaping @MainActor () -> Void) {
                 let one = button(title, "door", run: run)
                 gtk_widget_set_tooltip_text(one, help)
@@ -94,9 +94,9 @@ import UmbraCore
                 gtk_widget_set_sensitive(one, isOn ? 1 : 0)
                 add(one, to: doors)
             }
-            door("All Terminals", "What each is doing, and where (Ctrl+Shift+M)") { [unowned owner] in done(); owner.showOverview() }
-            door("Command History", "Find a command and run it again (Ctrl+Shift+Y)") { [unowned owner] in done(); owner.showHistory() }
-            door("Reopen Closed Tab", "With a new shell (Ctrl+Shift+Z)", isOn: workspace.canReopen) { done(); workspace.reopenTab() }
+            door("All Terminals", settings.tip("What each is doing, and where", .allTerminals)) { [unowned owner] in done(); owner.showOverview() }
+            door("Command History", settings.tip("Find a command and run it again", .history)) { [unowned owner] in done(); owner.showHistory() }
+            door("Reopen Closed Tab", settings.tip("With a new shell", .reopenTab), isOn: workspace.canReopen) { done(); workspace.reopenTab() }
             add(doors, to: list)
             for index in workspace.tabs.indices {
                 let look = owner.look(index), status = workspace.status(workspace.tabs[index])

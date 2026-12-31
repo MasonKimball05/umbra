@@ -8,6 +8,8 @@ Each release's list. Umbra shows it when it offers the update, up to eight lines
 - You can skip any of it, and open the screens again with Set Up Umbra in Settings, under Backup and Help.
 - On a Mac, Umbra offers to move itself to Applications when you open it from somewhere else, such as Downloads.
 - Loom is now called Perihelion, and so are its two themes here. If you use one, you keep it. An older Loom still works.
+- Shortcuts, a new page in Settings, lists every key in one place, and you can change any of them. Menus and buttons show your keys.
+- If the keys already do something else, Umbra asks first. It won't take the ones terminals need. You can reset one shortcut or all of them.
 
 ## 0.8.0
 

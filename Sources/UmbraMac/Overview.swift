@@ -14,7 +14,7 @@ struct NextButton: View {
                     if showsWords { Text(title).font(.system(size: 12.5, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize() } else { Text("\(model.workspace.nextCount)").font(.system(size: 12.5, weight: .semibold)).monospacedDigit() }
                 }.foregroundStyle(theme.text.color).padding(.horizontal, showsWords ? 10 : 7).frame(maxWidth: fills ? .infinity : nil).frame(height: 28)
                     .background(shape.fill(theme.warning.color.opacity(0.16))).overlay(shape.strokeBorder(theme.warning.color.opacity(0.5))).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("\(Workspace.nextHelp) (⇧⌘J)").accessibilityLabel(title)
+            }.buttonStyle(.plain).help(model.tip(Workspace.nextHelp, .nextForYou)).accessibilityLabel(title)
         }
     }
 }
@@ -27,9 +27,9 @@ struct TerminalDoors: View {
     var used: () -> Void = {}
     var body: some View {
         HStack(spacing: 8) {
-            if hasAll { Button("All Terminals") { used(); model.showOverview() }.quiet(theme).help("What each is doing, and where (⇧⌘M)") }
-            Button("Command History") { used(); model.showHistory() }.quiet(theme).help("Find a command and run it again (⇧⌘Y)")
-            Button("Reopen Closed Tab") { used(); model.workspace.reopenTab() }.quiet(theme).disabled(!model.workspace.canReopen).help("With a new shell (⇧⌘T)")
+            if hasAll { Button("All Terminals") { used(); model.showOverview() }.quiet(theme).help(model.tip("What each is doing, and where", .allTerminals)) }
+            Button("Command History") { used(); model.showHistory() }.quiet(theme).help(model.tip("Find a command and run it again", .history))
+            Button("Reopen Closed Tab") { used(); model.workspace.reopenTab() }.quiet(theme).disabled(!model.workspace.canReopen).help(model.tip("With a new shell", .reopenTab))
             Spacer(minLength: 0)
         }
     }

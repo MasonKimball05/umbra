@@ -75,7 +75,7 @@ struct EditorView: View {
                 if document.isOpen {
                     Text(document.isSaving ? "Saving" : document.isEdited ? "Not saved" : "Saved").font(.system(size: 12)).foregroundStyle((document.isEdited ? theme.warning : theme.muted).color)
                     Button("Read Again") { document.reload() }.quiet(theme).disabled(document.isLoading || document.isSaving).help("Show the file as it is now")
-                    Button("Save") { document.save() }.main(theme).disabled(!document.isEdited || document.isSaving).help("Save (⌘S)")
+                    Button("Save") { document.save() }.main(theme).disabled(!document.isEdited || document.isSaving).help(model.tip("Save", .saveFile))
                 }
             }.padding(.leading, 14).padding(.trailing, 10).frame(height: 50)
             Rectangle().fill(theme.border.color).frame(height: 1)

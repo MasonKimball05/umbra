@@ -20,13 +20,15 @@ typealias Layout = UmbraCore.Layout
     @Published var islandPage = Island.Page.home
     @Published var showsNotes = true
     /// Where Settings is, or was last.
-    @Published var settingsPage = SettingsPage.appearance
+    @Published var settingsPage = SettingsPage.appearance { didSet { if settingsPage != .shortcuts { workspace.shortcuts.cancel() } } }
     @Published var hostSheet: SavedHost?
     @Published var snippetSheet: Snippet?
     var isMinimized = false
     @Published private var systemIsDark = AppModel.isDark
     var openSettings: () -> Void = {}
     var close: () -> Void = {}
+    /// After anything changes.
+    var changed: () -> Void = {}
     /// The main window, to the front.
     var bring: () -> Void = {}
     private(set) lazy var dropDown = DropDown(self)
@@ -84,6 +86,7 @@ typealias Layout = UmbraCore.Layout
         for id in editors.keys where !open.contains(id) { editors.removeValue(forKey: id) }
         restyle()
         useDropKey()
+        changed()
         let focus = workspace.session?.id ?? workspace.document.map { "\($0.path) \($0.reading)" } ?? ""
         if focus != lastFocus { lastFocus = focus; focusTerminal() }
     }
@@ -111,6 +114,8 @@ typealias Layout = UmbraCore.Layout
     func files(_ device: Device) { workspace.openFiles(device.takesSSH ? .device(device.target(workspace.config), name: device.name) : .phone(device)) }
 
     func openIsland(_ page: Island.Page) { islandPage = page; showsPalette = true }
+    /// “New tab (⌘T)”, with the keys it's on now.
+    func tip(_ words: String, _ one: Shortcut) -> String { workspace.settings.tip(words, one) }
     func showFind() { find(.showFindPanel) }
     func showSettings(_ page: SettingsPage? = nil) { if let page { settingsPage = page }; openSettings() }
     func edit(host: SavedHost?) { hostSheet = host ?? SavedHost(name: "", address: "") }

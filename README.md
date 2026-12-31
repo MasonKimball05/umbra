@@ -40,6 +40,8 @@ The arrow on a tab opens its menu: rename, split, share with AI, move or close. 
 
 ## Shortcuts
 
+These are the usual ones. To see them all or change any, open **Settings** > **Shortcuts**. Umbra tells you if the keys are taken, and leaves alone the ones terminals need, such as Ctrl+C.
+
 | | Mac | Ubuntu |
 | --- | --- | --- |
 | New tab | ⌘T | Ctrl+Shift+T |

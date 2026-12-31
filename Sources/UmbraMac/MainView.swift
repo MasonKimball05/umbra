@@ -149,11 +149,11 @@ struct TabStrip: View {
         let workspace = model.workspace
         HStack(spacing: 2) {
             if clearsButtons {
-                if canShowSidebar { IconButton(name: "sidebar.left", help: "Show the sidebar (⌃⌘S)") { workspace.settings.showsSidebar = true } }
-                IconButton(name: "magnifyingglass", help: "Search or connect (⇧⌘P)") { model.showsPalette = true }
-                IconButton(name: "folder", help: "Browse files (⇧⌘E)") { workspace.openFiles() }
-                IconButton(name: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
-                IconButton(name: "rectangle.stack", help: "All terminals (⇧⌘M)") { model.showOverview() }
+                if canShowSidebar { IconButton(name: "sidebar.left", help: model.tip("Show the sidebar", .sidebar)) { workspace.settings.showsSidebar = true } }
+                IconButton(name: "magnifyingglass", help: model.tip("Search or connect", .palette)) { model.showsPalette = true }
+                IconButton(name: "folder", help: model.tip("Browse files", .files)) { workspace.openFiles() }
+                IconButton(name: "gearshape", help: model.tip("Settings", .settings)) { model.showSettings() }
+                IconButton(name: "rectangle.stack", help: model.tip("All terminals", .allTerminals)) { model.showOverview() }
                 UpdateButton()
                 NextButton()
             }
@@ -161,7 +161,7 @@ struct TabStrip: View {
                 let all = HStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in item(index, tab).id(tab.id) } }
                 ViewThatFits(in: .horizontal) { all; ScrollView(.horizontal, showsIndicators: false) { all } }.onChange(of: workspace.tab?.id) { _, id in if let id { scroll.scrollTo(id) } }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             }
-            IconButton(name: "plus", help: "New tab (⌘T)") { workspace.newTab() }
+            IconButton(name: "plus", help: model.tip("New tab", .newTab)) { workspace.newTab() }
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) { HStack(spacing: 2) { TerminalButtons(showsWords: true); SendButton() }; HStack(spacing: 2) { TerminalButtons(); SendButton(showsWords: false) } }
         }

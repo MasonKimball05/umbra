@@ -190,3 +190,28 @@ extension RGB {
     func css(_ alpha: Double) -> String { "rgba(\(red),\(green),\(blue),\(alpha))" }
     var native: GdkRGBA { GdkRGBA(red: Float(red) / 255, green: Float(green) / 255, blue: Float(blue) / 255, alpha: 1) }
 }
+
+extension Keys {
+    /// `key` is as it would be without Shift.
+    init?(_ key: guint, _ state: guint) {
+        let key = Int32(gdk_keyval_to_lower(key))
+        var held = Held()
+        for (mask, one) in [(GDK_CONTROL_MASK, Held.control), (GDK_ALT_MASK, .alt), (GDK_SHIFT_MASK, .shift), (GDK_SUPER_MASK, .command)] where state & mask.rawValue != 0 { held.insert(one) }
+        let name: String
+        switch key {
+        case GDK_KEY_Up: name = "up"
+        case GDK_KEY_Down: name = "down"
+        case GDK_KEY_Left: name = "left"
+        case GDK_KEY_Right: name = "right"
+        case GDK_KEY_Page_Up: name = "pageup"
+        case GDK_KEY_Page_Down: name = "pagedown"
+        case GDK_KEY_Home: name = "home"
+        case GDK_KEY_End: name = "end"
+        case GDK_KEY_F1...GDK_KEY_F12: name = "f\(key - GDK_KEY_F1 + 1)"
+        default:
+            guard let letter = UnicodeScalar(gdk_keyval_to_unicode(guint(key))), letter.value != 0 else { return nil }
+            name = String(letter)
+        }
+        self.init(held, name)
+    }
+}
