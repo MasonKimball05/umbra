@@ -110,10 +110,10 @@ public enum Feedback {
         return clean(parts.joined(separator: "\n\n"), hiding: names)
     }
 
-    /// Without what's yours: your account's name, other computers, addresses and secrets.
+    /// Without what's yours: your account's name, other computers, addresses and secrets. Umbra's own versions look like addresses, but stay.
     static func clean(_ text: String, hiding names: [String], home: String = Folder.home) -> String {
         var text = Safety.hideSecrets(text).replacingOccurrences(of: home, with: "~")
-        for (pattern, new) in [(#"(https?://[^\s?#"'<>]+)[?#][^\s"'<>]*"#, "$1?…"), (#"[\w.+-]+@[\w-]+(\.[\w-]+)+"#, "[email]"), (#"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.])"#, "[address]"), (#"(?i)(?<![\w:])(([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|[0-9a-f]{1,4}(:[0-9a-f]{1,4})*::([0-9a-f]{1,4}(:[0-9a-f]{1,4})*)?)(?![\w:])"#, "[address]")] {
+        for (pattern, new) in [(#"(https?://[^\s?#"'<>]+)[?#][^\s"'<>]*"#, "$1?…"), (#"[\w.+-]+@[\w-]+(\.[\w-]+)+"#, "[email]"), (#"(?<![\d.]|Umbra |umbra_|/v)\d{1,3}(\.\d{1,3}){3}(?![\d.])"#, "[address]"), (#"(?i)(?<![\w:])(([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|[0-9a-f]{1,4}(:[0-9a-f]{1,4})*::([0-9a-f]{1,4}(:[0-9a-f]{1,4})*)?)(?![\w:])"#, "[address]")] {
             text = text.replacingOccurrences(of: pattern, with: new, options: .regularExpression)
         }
         // After the addresses, which have names in them.

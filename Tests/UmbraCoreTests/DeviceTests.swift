@@ -213,7 +213,8 @@ private let server = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server"
 
 /// Answers every caller with the same page.
 private final class Page: @unchecked Sendable {
-    let fd: Int32
+    private let port: Int, over = DispatchSemaphore(value: 0), lock = NSLock()
+    private var isOver = false
     init?(_ port: Int, _ reply: String) {
         #if os(macOS)
         let kind = SOCK_STREAM
@@ -221,18 +222,21 @@ private final class Page: @unchecked Sendable {
         let kind = Int32(SOCK_STREAM.rawValue)
         #endif
         let fd = socket(AF_INET, kind, 0)
-        self.fd = fd
+        self.port = port
         var on: Int32 = 1, at = sockaddr_in()
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         at.sin_family = sa_family_t(AF_INET)
         at.sin_port = in_port_t(port).bigEndian
         at.sin_addr.s_addr = UInt32(0x7f000001).bigEndian
         let isBound = withUnsafePointer(to: &at) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-        guard isBound == 0, listen(fd, 8) == 0 else { return nil }
-        Thread.detachNewThread {
+        guard isBound == 0, listen(fd, 8) == 0 else { close(fd); return nil }
+        Thread.detachNewThread { [self] in
+            // Closed only here: closed from outside, its number could go to the next one's while this still answers.
+            defer { close(fd); over.signal() }
             while true {
                 let caller = accept(fd, nil, nil)
                 guard caller >= 0 else { return }
+                if lock.withLock({ isOver }) { close(caller); return }
                 var buffer = [UInt8](repeating: 0, count: 4096)
                 _ = read(caller, &buffer, 4096)
                 _ = Data(reply.utf8).withUnsafeBytes { write(caller, $0.baseAddress!, $0.count) }
@@ -240,7 +244,13 @@ private final class Page: @unchecked Sendable {
             }
         }
     }
-    func stop() { shutdown(fd, Int32(SHUT_RDWR)); close(fd) }
+    func stop() {
+        guard lock.withLock({ defer { isOver = true }; return !isOver }) else { return }
+        // Calls it, so it sees that it's over.
+        let call = cnet_connect(Int32(port), 1)
+        if call >= 0 { close(call) }
+        _ = over.wait(timeout: .now() + 3)
+    }
 }
 
 /// They share Umbra's folder with the workspace's own tests, so they're part of those.
@@ -286,7 +296,7 @@ extension WorkspaceTests {
         apps.open(Listener(port: 8443), on: Machine(target: SSHTarget(address: "mini"), name: "My mini", isOnline: true))
         // Not before it's known to be a page, and how to open it.
         #expect(listed() == [])
-        #expect(try await until { listed()?.isEmpty == false })
+        #expect(try await until { listed()?.isEmpty == false }, "\(apps.problem ?? "nothing said"), \(apps.tunnels.map(\.words))")
         let tunnel = try #require(apps.tunnels.first)
         #expect(listed() == [.init(name: "Port 8443", device: "My mini", port: tunnel.local, page: "https://localhost:\(tunnel.local)", link: "umbra://web?device=My%20mini&port=8443")])
         apps.stop(tunnel)

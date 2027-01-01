@@ -20,7 +20,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Perihelion, and open things in Umbra from any of them.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-Umbra is new: this is version 0.9.0. Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+This is Umbra 1.0, called 27.1.0.0 (see [Version numbers](#version-numbers)). Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -198,13 +198,13 @@ Tests: `swift test`, on either system.
 ## Releasing
 
 1. Set the new version in `Sources/UmbraCore/AI.swift` and list what's new under it in `CHANGELOG.md`.
-2. Commit and push that, then push a tag: `git tag v0.4.0 && git push origin v0.4.0`.
+2. Commit and push that, then push a tag: `git tag v27.1.0.0 && git push origin v27.1.0.0`.
 
 GitHub then tests, builds, signs and publishes it (`.github/workflows/release.yml`). The repository needs five secrets, for signing the Mac app and having Apple notarize it: `DEVELOPER_ID_P12` and `NOTARY_KEY` (both in base64), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. They're the same five as Hop's, and its README says where each comes from.
 
 ### Version numbers
 
-Until it's ready to be called 1.0, Umbra uses the usual three numbers, like 0.4.0. **From the 1.0 release on**, versions are numbered the same way as Eclipse's: **year.major.weekly.subweekly**. So in 2027, the 1.0 release is 27.1.0.0.
+Umbra's versions are numbered the same way as Eclipse's: **year.major.weekly.subweekly**. The 1.0 release is 27.1.0.0. Before that, Umbra used the usual three numbers, up to 0.8.0.
 
 - **Year:** 27 for 2027. A new year starts again at 1.0.0.
 - **Major:** goes up for a big release, and the two after it start again at 0.

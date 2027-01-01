@@ -2,13 +2,13 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
-## 0.9.0
+## 27.1.0.0
 
+- This is Umbra 1.0. From now on its versions start with the year, like Eclipse's, so 1.0 is called 27.1.0.0.
 - A new Umbra opens with setup screens. Skip any of it, or open them again with Set Up Umbra in Settings, under Backup and Help.
 - On a Mac, Umbra offers to move itself to Applications when you open it from somewhere else, such as Downloads.
 - Loom is now called Perihelion, and so are its two themes here. If you use one, you keep it. An older Loom still works.
-- Shortcuts, a new page in Settings, lists every key in one place, and you can change any of them. Menus and buttons show your keys.
-- If the keys already do something else, Umbra asks first. It won't take the ones terminals need. You can reset one shortcut or all of them.
+- Shortcuts, a new page in Settings, lists every key and lets you change any of them. Umbra asks first if the keys already do something else.
 - Small windows fit better: tab names stay readable, long lists show there's more, and the side's buttons are always in reach.
 - Search shows each action's keys. Tabs you haven't opened since Umbra started say Not started in All Terminals.
 - On Ubuntu, opening a folder in Files no longer selects its first item, which Copy would then have copied.

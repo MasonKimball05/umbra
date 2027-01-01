@@ -156,6 +156,9 @@ extension WorkspaceTests {
         let clean = Feedback.clean(text, hiding: ["mini"], home: "/Users/sam")
         #expect(clean == "~/x [email] https://a.b/c?… [computer].tail1.ts.net [address] [address] [address] PASSWORD=[hidden] [you] same 0.5.0 12:30:45 Minimum", "\(clean)")
 
+        let versions = "Umbra 27.1.0.0, umbra_27.1.0.0_amd64.deb https://a.b/download/v27.1.0.0/x"
+        #expect(Feedback.clean(versions + " 27.1.0.0", hiding: []) == versions + " [address]")
+
         Log.isOn = true
         defer { Log.isOn = false }
         Log.add("It broke", Problem("at \(Folder.home)/secret-place\nand\u{1b}[31m more"))
