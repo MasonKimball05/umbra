@@ -21,7 +21,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Your other apps.** Ask Claude in Hop about what a terminal shows, open pages in Eclipse and files in Perihelion, and open things in Umbra from any of them.
 - **AI notes.** An AI can open a terminal, list the commands it suggests on the right, read what happens and change its advice.
 
-The newest version is 27.1.0.1 (see [Version numbers](#version-numbers)). Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
+The newest version is 27.1.1.0 (see [Version numbers](#version-numbers)). Download it from the [releases](https://github.com/MasonKimball05/umbra/releases), or [build it yourself](#building).
 
 ## Looks
 
@@ -213,7 +213,7 @@ Tests: `swift test`, on either system.
 ## Releasing
 
 1. Set the new version in `Sources/UmbraCore/AI.swift` and list what's new under it in `CHANGELOG.md`.
-2. Commit and push that, then push a tag: `git tag v27.1.0.1 && git push origin v27.1.0.1`.
+2. Commit and push that, then push a tag: `git tag v27.1.1.0 && git push origin v27.1.1.0`.
 
 GitHub then tests, builds, signs and publishes it (`.github/workflows/release.yml`). The repository needs five secrets, for signing the Mac app and having Apple notarize it: `DEVELOPER_ID_P12` and `NOTARY_KEY` (both in base64), `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. They're the same five as Hop's, and its README says where each comes from.
 

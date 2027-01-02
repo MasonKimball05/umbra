@@ -287,7 +287,7 @@ public struct SavedWebApp: Codable, Equatable, Identifiable, Sendable {
         do {
             guard let target = machine.target else { return }
             // The same number where it's free, as some pages count on it.
-            let local = Int(cnet_free_port(Int32(listener.port)))
+            let local = Launch.freePort(listener.port)
             guard local > 0 else { throw Problem("No port is free on this computer.") }
             let old = name.isEmpty ? rows.first { $0.id == listener.port && machine.id == self.machine?.id }?.name ?? "Port \(listener.port)" : name
             let tunnel = Tunnel(machine, listener, name: old, local: local, argv: try start(target, local, listener), changed: changed) { [weak self] tunnel, error in

@@ -283,6 +283,21 @@ extension WorkspaceTests {
         #expect(later.remembered.map(\.name) == ["Homebase"])
     }
 
+    /// A program that's just starting holds a copy of everything open, such as a port being looked at.
+    @Test func aFreePortIsFreeAtOnce() {
+        final class Flag: @unchecked Sendable { private let lock = NSLock(); private var on = false; var isOn: Bool { get { lock.withLock { on } } set { lock.withLock { on = newValue } } } }
+        let over = Flag()
+        for _ in 0..<2 { Thread.detachNewThread { while !over.isOn { try? Child(["/usr/bin/true"], environment: [:]).run() } } }
+        var failed = 0, tried = 0
+        // Another each time, as one stays in use a while after its page.
+        for wanted in 20000..<32000 where tried < 400 && Launch.freePort(wanted) == wanted {
+            tried += 1
+            if let page = Page(wanted, "") { page.stop() } else { failed += 1 }
+        }
+        over.isOn = true
+        #expect(failed == 0 && tried == 400, "\(failed) of \(tried)")
+    }
+
     @Test func webAppsForEclipse() async throws {
         let workspace = Workspace(), window = FakeWindow()
         workspace.window = window
@@ -296,7 +311,7 @@ extension WorkspaceTests {
         apps.open(Listener(port: 8443), on: Machine(target: SSHTarget(address: "mini"), name: "My mini", isOnline: true))
         // Not before it's known to be a page, and how to open it.
         #expect(listed() == [])
-        #expect(try await until { listed()?.isEmpty == false }, "\(apps.problem ?? "nothing said"), \(apps.tunnels.map(\.words))")
+        #expect(try await until { listed()?.isEmpty == false }, "\(apps.problem ?? "nothing said"), \(apps.tunnels.map { "\($0.words) \($0.isPage)" }), answers: \(page != nil), published: \(String(describing: workspace.published?.webApps)), file: \((try? String(contentsOf: Folder.data.appendingPathComponent("links.json"), encoding: .utf8)) ?? "none")")
         let tunnel = try #require(apps.tunnels.first)
         #expect(listed() == [.init(name: "Port 8443", device: "My mini", port: tunnel.local, page: "https://localhost:\(tunnel.local)", link: "umbra://web?device=My%20mini&port=8443")])
         apps.stop(tunnel)

@@ -2,13 +2,14 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
-<!-- For the next release:
+## 27.1.1.0
+
 - Device Health shows how each of your devices is doing: its disks, memory, processor and waiting updates, and whether it needs a restart.
 - Press Health beside your devices to open it. Umbra asks over SSH and only looks, so it changes nothing there.
 - Turn on Keep checking for a device, and Umbra asks it every 30 minutes and tells you once when a disk is nearly full.
 - Snippets can have blanks. Save docker logs {name}, and Umbra asks for the name each time and shows the finished command first.
 - Snippets you already have work as before. To use blanks in one with braces, edit it and turn on Ask me each time.
--->
+- Opening a web app no longer fails now and then by saying its port was taken by something else.
 
 ## 27.1.0.1
 

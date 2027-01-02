@@ -15,6 +15,8 @@ enum Launch {
             return pipe
         }
     }
+    /// The one wanted, if nothing has it, or another. Taken for a moment to find out, so a program started just then would hold on to it.
+    static func freePort(_ wanted: Int) -> Int { alone { Int(cnet_free_port(Int32(wanted))) } }
     static func alone<T>(_ start: () throws -> T) rethrows -> T { letPipesBreak(); return try lock.withLock(start) }
 }
 

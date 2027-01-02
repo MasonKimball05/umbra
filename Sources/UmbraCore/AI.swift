@@ -381,4 +381,4 @@ public final class MCPBridge: @unchecked Sendable {
     }
 }
 
-public enum Umbra { public static let version = "27.1.0.1" }
+public enum Umbra { public static let version = "27.1.1.0" }
