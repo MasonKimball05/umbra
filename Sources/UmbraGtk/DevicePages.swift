@@ -4,11 +4,15 @@ import UmbraCore
 
 @MainActor final class WebAppsPage: Page {
     private unowned let owner: AppWindow
-    private let opened = column(6), top = row(8), problem = label("", "warning", wraps: true, selectable: true), list = column(0), entry = gtk_entry_new()!, wrong = label("", "warning"), byHand = row(8)
+    private let opened = column(6), kept = column(0), keptHolder: Widget, top = row(8), problem = label("", "warning", wraps: true, selectable: true), list = column(0), entry = gtk_entry_new()!, wrong = label("", "warning"), byHand = row(8)
     private var drawn: [String: String] = [:]
 
     init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
         self.owner = owner
+        let keptScroller = scrolls(kept)
+        gtk_scrolled_window_set_propagate_natural_height(the(keptScroller), 1)
+        gtk_scrolled_window_set_max_content_height(the(keptScroller), 150)
+        keptHolder = column(4, label("Saved", "title"), keptScroller)
         super.init("Web Apps", owner, width: 560, height: 520, closed: closed)
         gtk_entry_set_placeholder_text(the(entry), "8080")
         gtk_editable_set_width_chars(OpaquePointer(entry), 7)
@@ -21,7 +25,7 @@ import UmbraCore
         }
         on(entry, "activate", go)
         for part in [label("Another port"), entry, button("Open", "plain", run: go), wrong] { add(part, to: byHand) }
-        for part in [label("Pages your other computers serve, opened in your browser through SSH. Only this computer can reach them, and they close when Umbra does.", "muted", wraps: true), opened, top, problem, grows(scrolls(list), down: true), byHand] { add(part, to: body) }
+        for part in [label("Pages your other computers serve, opened in your browser through SSH. Only this computer can reach them, and they close when Umbra does.", "muted", wraps: true), opened, keptHolder, top, problem, grows(scrolls(list), down: true), byHand] { add(part, to: body) }
         draw()
     }
 
@@ -29,7 +33,7 @@ import UmbraCore
 
     func draw() {
         let workspace = owner.workspace, apps = workspace.webApps
-        when("open", apps.tunnels.map { "\($0.id) \($0.name) \($0.state) \($0.page)" }.joined()) {
+        when("open", apps.tunnels.map { "\($0.id) \($0.name) \($0.state) \($0.page) \($0.isPage) \(apps.saved($0) != nil)" }.joined()) {
             empty(opened)
             gtk_widget_set_visible(opened, apps.tunnels.isEmpty ? 0 : 1)
             add(label("Open now", "title"), to: opened)
@@ -40,7 +44,26 @@ import UmbraCore
                 gtk_widget_set_tooltip_text(show, "Show it in your browser")
                 gtk_widget_set_tooltip_text(close, "Close the connection. The app itself goes on there.")
                 for part in [show, close] { gtk_widget_set_valign(part, GTK_ALIGN_CENTER) }
-                add(styled(row(8, words, show, close), "command"), to: opened)
+                var keep: Widget?
+                if tunnel.isPage {
+                    if let one = apps.saved(tunnel) { keep = button("Rename…", "plain", "compact") { workspace.rename(one) } } else {
+                        keep = button("Save…", "plain", "compact") { workspace.save(tunnel) }
+                        gtk_widget_set_tooltip_text(keep, "List it with your devices, to open it in one press")
+                    }
+                    gtk_widget_set_valign(keep, GTK_ALIGN_CENTER)
+                }
+                add(styled(row(8, words, keep, show, close), "command"), to: opened)
+            }
+        }
+        let saved = apps.saved.filter { apps.tunnel($0) == nil }
+        when("saved", "\(saved)") {
+            empty(kept)
+            gtk_widget_set_visible(keptHolder, saved.isEmpty ? 0 : 1)
+            for one in saved {
+                let buttons = [button("Rename…", "plain", "compact") { workspace.rename(one) }, button("Remove…", "plain", "compact") { workspace.delete(one) }, button("Open", "main", "compact") { apps.open(one) }]
+                for (button, does) in zip(buttons, ["Rename", "Remove", "Open"]) { umbra_call(button, "\(does) \(one.name)") }
+                add(pads(row(8, label(one.name), grows(label(apps.words(one), "muted", "detail")), buttons[0], buttons[1], buttons[2]), 2, 5), to: kept)
+                add(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL)!, to: kept)
             }
         }
         when("top", "\(workspace.machines) \(apps.machine?.id ?? "") \(apps.isLooking)") {
@@ -64,13 +87,15 @@ import UmbraCore
         gtk_widget_set_visible(problem, apps.problem == nil ? 0 : 1)
         gtk_widget_set_visible(byHand, apps.machine == nil ? 0 : 1)
         let rows = apps.rows
-        when("list", "\(rows) \(apps.machine?.id ?? "") \(apps.isLooking) \(apps.problem == nil) \(apps.tunnels.isEmpty)") {
+        when("list", "\(rows) \(rows.map { apps.saved($0) != nil }) \(apps.machine?.id ?? "") \(apps.isLooking) \(apps.problem == nil) \(apps.tunnels.isEmpty)") {
             empty(list)
             for one in rows {
                 let name = label(one.name), detail = grows(label(one.detail, "muted", "detail"))
                 let open = button("Open", "plain", "compact") { if let machine = apps.machine { apps.open(one.listener, on: machine, name: one.name) } }
                 umbra_call(open, "Open \(one.name)")
-                add(pads(row(8, name, detail, open), 2, 5), to: list)
+                let save = apps.saved(one) != nil ? nil : button("Save…", "plain", "compact") { workspace.save(one) }
+                if let save { umbra_call(save, "Save \(one.name)") }
+                add(pads(row(8, name, detail, save, open), 2, 5), to: list)
                 add(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL)!, to: list)
             }
             if rows.isEmpty, apps.machine != nil, !apps.isLooking, apps.problem == nil { add(label(apps.tunnels.isEmpty ? "Nothing there is waiting for connections." : "Nothing else there is waiting for connections.", "muted"), to: list) }

@@ -40,7 +40,7 @@ import UmbraCore
     /// Where Settings is, or was last.
     var settingsPage = SettingsPage.appearance
     private let updateBar: UpdateStatus
-    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, runsPage: RunsPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, setupPage: SetupPage?, dropDown: DropDown?
+    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, claudePage: ClaudePage?, runsPage: RunsPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, setupPage: SetupPage?, dropDown: DropDown?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
 
@@ -69,7 +69,7 @@ import UmbraCore
         /// Splitting and sharing, for the terminal you're in. Returns their words.
         func terminalButtons(_ box: Widget) -> [Widget] {
             let split = worded(image("view-dual-symbolic"), "Split", "Split: two terminals side by side", .splitSide) { _ in act { $0.workspace.split(.sideBySide) } }
-            let share = worded(label("✦"), "Share with AI", "Let AIs read this terminal and suggest commands", .shareAI) { _ in act { me in if let session = me.workspace.session { me.workspace.askToShare(session) } } }
+            let share = worded(label("✦"), "Attach Claude", "Let a Claude session read this terminal and suggest commands", .attachClaude) { _ in act { $0.workspace.showClaude() } }
             for part in [split.button, share.button] { gtk_widget_set_valign(part, GTK_ALIGN_CENTER); gtk_widget_set_halign(part, GTK_ALIGN_CENTER); add(part, to: box) }
             splits.append(split.button)
             shares.append(share.button)
@@ -318,12 +318,12 @@ import UmbraCore
         drawMiddle()
         placeSides()
         drawTabs()
-        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets) \(workspace.sets)") { drawSidebar() }
+        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets) \(workspace.sets) \(workspace.webApps.savedNow)") { drawSidebar() }
         for one in splitButtons { gtk_widget_set_visible(one, workspace.session == nil ? 0 : 1) }
         for one in sendButtons { gtk_widget_set_visible(one, workspace.sending.isEmpty ? 0 : 1) }
         for one in shareButtons { gtk_widget_set_visible(one, workspace.session?.canShare == true ? 1 : 0) }
         palette?.refresh()
-        if let noted = workspace.noted { when("notes", "\(noted.id) \(noted.isShared) \(noted.suggestedBy ?? "") \(noted.mode) \(noted.notes) \(noted.title) \(opened)") { drawNotes(noted) } }
+        if let noted = workspace.noted { when("notes", "\(noted.id) \(noted.isShared) \(noted.attachedWords ?? "") \(noted.suggestedBy ?? "") \(noted.mode) \(noted.notes) \(noted.title) \(opened)") { drawNotes(noted) } }
         for pane in panes.values { pane.style(theme, workspace.settings) }
         for (id, pane) in panes where workspace.sessions[id] == nil { pane.drop(); panes[id] = nil }
         files.values.forEach { $0.draw() }
@@ -331,6 +331,7 @@ import UmbraCore
         settingsWindow?.draw()
         updatePage?.draw()
         webPage?.draw()
+        claudePage?.draw()
         runsPage?.draw()
         overviewPage?.draw()
         historyPage?.draw()
@@ -433,7 +434,7 @@ import UmbraCore
 
     /// An AI's mark where there's no icon.
     func picture(_ name: String?, _ size: Int, _ kind: String) -> Widget {
-        guard let name else { let mark = label("✦", "ai", "mark-\(size)"); gtk_label_set_xalign(the(mark), 0.5); return mark }
+        guard let name else { let mark = label("✦", "ai", "mark-\(size)"); gtk_label_set_xalign(the(mark), 0.5); gtk_label_set_ellipsize(the(mark), PANGO_ELLIPSIZE_NONE); return mark }
         let image = styled(gtk_image_new_from_icon_name(name)!, kind)
         gtk_image_set_pixel_size(the(image), gint(size))
         return image
@@ -445,10 +446,12 @@ import UmbraCore
         if let session = workspace.sessions[tab.focused] {
             items = [
                 .item("Rename…") { [unowned self] in askText("Rename tab", "Leave it empty to go back to its own name.", session.customTitle) { session.customTitle = $0.trimmingCharacters(in: .whitespaces) } },
+                .item("Attach a Claude Session…") { [unowned self] in workspace.showClaude(session) },
                 .item(session.isShared ? "Stop AI Access" : "Share with AIs…") { [unowned self] in session.isShared ? session.stopSharing() : workspace.askToShare(session) }, .line,
                 .item("Split Side by Side") { [unowned self] in workspace.select(index); workspace.split(.sideBySide) },
                 .item("Split Top and Bottom") { [unowned self] in workspace.select(index); workspace.split(.stacked) }, .line,
             ]
+            if session.canRelink { items.insert(.item("Relink Claude") { [unowned self] in workspace.relink(session) }, at: 2) }
             // They're about the terminal in front.
             if index == workspace.selected, !workspace.sending.isEmpty { items += workspace.sending.map { one in .item(one.title) { one.run() } } + [.line] }
         }
@@ -600,7 +603,7 @@ import UmbraCore
         case .umbra: drawPlaces(sidebar)
         case .eclipse:
             drawPlaces(eclipsePlaces, devices: false, sets: false)
-            drawPlaces(eclipseSets, devices: false, hosts: false, snippets: false)
+            drawPlaces(eclipseSets, devices: false, hosts: false, web: false, snippets: false)
             for (index, device) in workspace.devices.enumerated() {
                 func tile(_ child: Widget, _ size: String) -> Widget {
                     gtk_widget_set_valign(child, GTK_ALIGN_CENTER)
@@ -642,8 +645,8 @@ import UmbraCore
     /// Something a place can do, on a button of its own.
     typealias Door = (title: String, help: String, run: @MainActor () -> Void)
 
-    /// Your devices, saved hosts, snippets and workspaces. Each layout shows them in its own place. `used` is called once something there has been.
-    func drawPlaces(_ sidebar: Widget, devices: Bool = true, hosts: Bool = true, snippets: Bool = true, sets: Bool = true, isRoomy: Bool = false, used: @escaping @MainActor () -> Void = {}) {
+    /// Your devices, saved hosts, web apps, snippets and workspaces. Each layout shows them in its own place. `used` is called once something there has been.
+    func drawPlaces(_ sidebar: Widget, devices: Bool = true, hosts: Bool = true, web: Bool = true, snippets: Bool = true, sets: Bool = true, isRoomy: Bool = false, used: @escaping @MainActor () -> Void = {}) {
         func heading(_ title: String, adds: String = "+ Add", _ new: (@MainActor () -> Void)? = nil) {
             let head = row(0, grows(label(title, "heading")), new.map { run in styled(button(adds, "flat", "door", run: run), "bare") })
             gtk_widget_set_margin_start(head, 10); gtk_widget_set_margin_end(head, 4)
@@ -679,14 +682,15 @@ import UmbraCore
                 let opens: @MainActor () -> Void = { [unowned self] in go(device); used() }
                 var sides: [Door] = device.isMe || device.takesSSH ? [("Terminal", "Open a terminal on it", opens)] : []
                 if !device.isMe { sides.append(device.takesSSH ? ("Files", "Browse its files", browses) : ("Send", "Send it files", browses)) }
-                if isRoomy, let machine = workspace.machine(device) { sides.append(web(machine)) }
+                if isRoomy, let machine = workspace.machine(device) { sides.append(webDoor(machine)) }
                 item(Self.deviceIcon(device), device.name, words, isLit: device.isOnline, sides: sides, { [unowned self] in go(device); used() }) { [unowned self] in deviceMenu(device) }
             }
         }
         if hosts { drawHosts() }
+        if web { drawWeb() }
         if snippets { drawSnippets() }
         if sets { drawSets() }
-        func web(_ machine: Machine) -> Door { ("Web", "Open its web apps in your browser", { [unowned self] in workspace.showWebApps(machine); used() }) }
+        func webDoor(_ machine: Machine) -> Door { ("Web", "Open its web apps in your browser", { [unowned self] in workspace.showWebApps(machine); used() }) }
         func drawSets() {
             heading("Workspaces", adds: "+ Save Tabs") { [unowned self] in used(); workspace.saveSet() }
             if workspace.sets.isEmpty { note("Save the tabs you have open, to open them together again.") }
@@ -700,13 +704,29 @@ import UmbraCore
                 ] }
             }
         }
+        func drawWeb() {
+            let apps = workspace.webApps
+            heading("Web apps") { [unowned self] in used(); workspace.showWebApps() }
+            if apps.saved.isEmpty { note("Save pages your devices serve, to open them in one press.") }
+            for one in apps.saved {
+                let tunnel = apps.tunnel(one), open: @MainActor () -> Void = { apps.open(one); used() }
+                var sides: [Door] = []
+                if let tunnel { sides.append(("Close", "Close the connection. The app itself goes on there.", { apps.stop(tunnel) })) } else if isRoomy { sides.append(("Open", "Open it in your browser", open)) }
+                item("web-browser-symbolic", one.name, apps.words(one), sides: sides, open) { [
+                    .item("Open") { apps.open(one) },
+                    tunnel.map { tunnel in .item("Close") { apps.stop(tunnel) } } ?? .line,
+                    .item("Rename…") { [unowned self] in workspace.rename(one) }, .line,
+                    .item("Remove…") { [unowned self] in workspace.delete(one) },
+                ] }
+            }
+        }
         func drawHosts() {
         heading("Hosts") { [unowned self] in edit(host: nil) }
         if workspace.hosts.isEmpty { note("Save other computers you connect to.") }
         for host in workspace.hosts {
             let browse: @MainActor () -> Void = { [unowned self] in workspace.openFiles(.device(SSHTarget(host), name: host.name)); used() }
             var sides: [Door] = [("Terminal", "Open a terminal on it", { [unowned self] in workspace.open(host); used() }), ("Files", "Browse its files", browse)]
-            if isRoomy { sides.append(web(workspace.machine(host))) }
+            if isRoomy { sides.append(webDoor(workspace.machine(host))) }
             item("network-server-symbolic", host.name, SSHTarget(host).label, sides: sides, { [unowned self] in workspace.open(host); used() }) { [
                 .item("Open Terminal") { [unowned self] in workspace.open(host) },
                 .item("Browse Files", browse),
@@ -760,15 +780,21 @@ import UmbraCore
         }
         let modes = styled(row(2, mode("Recommend", .recommend), mode("Run", .run)), "modes")
         gtk_box_set_homogeneous(the(modes), 1)
+        let relink = button("Relink", "plain", "compact") { [unowned self] in workspace.relink(session) }, detach = button("Detach", "plain", "compact") { session.stopSharing() }
+        gtk_widget_set_sensitive(relink, session.canRelink ? 1 : 0)
+        gtk_widget_set_tooltip_text(relink, "Connect to it again and tell it how to use this terminal, if something's wrong")
+        gtk_widget_set_tooltip_text(detach, "Forget this Claude session here")
         let hide = icon("sidebar-show-right-symbolic", workspace.settings.tip("Hide the notes", .notes)) { [unowned self] in showsNotes = false }
         add(pads(column(10,
             row(6, grows(label(session.suggestedBy != nil ? "From another app" : now.author.isEmpty ? session.openedBy ?? "Notes" : "Notes from \(now.author)", "title")), hide),
             session.isShared ? modes : nil,
+            session.attachedWords.map { label($0, wraps: true) },
+            session.attachedWords == nil ? nil : row(8, session.attached?.told == .failed ? button("Tell It Again", "plain", "compact") { [unowned self] in workspace.tellAgain(session) } : nil, relink, session.attached == nil ? detach : nil),
             session.suggestedSource.map { label($0, wraps: true) },
             label(session.notesWords, "muted", "detail", wraps: true)), 14, 9), to: notes)
         add(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL)!, to: notes)
         let list = pads(column(0), 14)
-        if now.summary.isEmpty && now.steps.isEmpty { add(label("Ask an AI that's connected to Umbra, such as Claude Code, for help with this terminal. What it suggests appears here.", "muted", wraps: true), to: list) }
+        if now.summary.isEmpty && now.steps.isEmpty { add(label(session.emptyNotes, "muted", wraps: true), to: list) }
         if !now.summary.isEmpty {
             let summary = label(written(now.summary), wraps: true, selectable: true, markup: true)
             gtk_widget_set_margin_bottom(summary, 16)
@@ -940,6 +966,7 @@ import UmbraCore
         case .runs: workspace.showRuns()
         case .newHost: edit(host: nil)
         case .saveTabs: workspace.saveSet()
+        case .attachClaude: workspace.showClaude()
         case .shareAI: if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) }
         case .askHop: guard workspace.apps.contains(.hop) else { return false }; workspace.askHop()
         case .openInPerihelion: guard workspace.canOpenInPerihelion else { return false }; workspace.openInPerihelion()
@@ -964,9 +991,12 @@ import UmbraCore
     }
     func edit(host: SavedHost?) { HostEditor.show(self, host) }
     func edit(snippet: Snippet?) { SnippetEditor.show(self, snippet) }
-    func tell(_ title: String, _ words: String) { ask(window, title, words, ["OK"]) { _ in } }
-    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(historyPage.flatMap { gtk_window_is_active(the($0.window)) != 0 ? $0.window : nil } ?? window, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
-    func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { ask(window, title, words, buttons, then) }
+    private var openPages: [Page] { ([updatePage, newsPage, feedbackPage, webPage, claudePage, runsPage, overviewPage, historyPage, setupPage] as [Page?]).compactMap { $0 } }
+    /// The window you're in, or a question could be hidden behind it.
+    private var front: Widget { openPages.first { gtk_window_is_active(the($0.window)) != 0 }?.window ?? window }
+    func tell(_ title: String, _ words: String) { ask(front, title, words, ["OK"]) { _ in } }
+    func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { ask(front, title, words, [yes, "Cancel"]) { if $0 == 0 { then() } } }
+    func choose(_ title: String, _ words: String, _ buttons: [String], then: @escaping @MainActor (Int) -> Void) { ask(front, title, words, buttons, then) }
     func open(_ page: String) { umbra_open(the(window), workspace.address(for: page)) }
     func opens(scheme: String) -> Bool { umbra_takes(scheme) != 0 }
     var selection: String? { workspace.session.flatMap { panes[$0.id]?.selection } }
@@ -981,6 +1011,7 @@ import UmbraCore
         feedbackPage?.present()
     }
 
+    func showClaude() { if claudePage == nil { claudePage = ClaudePage(self) { [weak self] in self?.claudePage = nil } }; claudePage?.present() }
     func showWebApps() { if webPage == nil { webPage = WebAppsPage(self) { [weak self] in self?.webPage = nil } }; webPage?.present() }
     func showOverview() { if overviewPage == nil { overviewPage = OverviewPage(self) { [weak self] in self?.overviewPage = nil } }; overviewPage?.present(); workspace.readBranches() }
     var showsOverview: Bool { overviewPage != nil }
@@ -1015,7 +1046,7 @@ import UmbraCore
         let box = gtk_window_new()!
         gtk_window_set_title(the(box), title)
         gtk_window_set_titlebar(the(box), gtk_header_bar_new())
-        gtk_window_set_transient_for(the(box), the(window))
+        gtk_window_set_transient_for(the(box), the(front))
         gtk_window_set_modal(the(box), 1)
         gtk_window_set_resizable(the(box), 0)
         let problem = label("", "bad", wraps: true)
@@ -1049,7 +1080,7 @@ import UmbraCore
         guard !isGone else { return }
         isGone = true
         workspace.window = nil
-        for page in [updatePage, newsPage, feedbackPage, webPage, runsPage, overviewPage, historyPage, setupPage] as [Page?] { page?.close() }
+        for page in openPages { page.close() }
         // Or it would keep the app open without its window.
         if let dropDown { dropDown.letGo(); gtk_window_destroy(the(dropDown.window)) }
         dropDown = nil

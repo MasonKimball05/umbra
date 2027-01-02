@@ -156,6 +156,7 @@ typealias Layout = UmbraCore.Layout
     func showNews() { pages.show(NewsPage.title, NSSize(width: 540, height: 480), NewsPage()) }
     func showFeedback(crashed: Bool) { pages.show(crashed ? FeedbackPage.afterCrash : FeedbackPage.title, NSSize(width: 560, height: 430), FeedbackPage(hasCrashed: crashed, details: workspace.details)) }
 
+    func showClaude() { pages.show(ClaudePage.title, NSSize(width: 560, height: 480), ClaudePage()) }
     func showWebApps() { pages.show(WebAppsPage.title, NSSize(width: 560, height: 520), WebAppsPage()) }
     func showOverview() { pages.show(OverviewPage.title, NSSize(width: 620, height: 500), OverviewPage()); workspace.readBranches() }
     var showsOverview: Bool { pages.isShown(OverviewPage.title) }
@@ -212,8 +213,8 @@ typealias Layout = UmbraCore.Layout
 
     func show(_ alert: NSAlert, _ then: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
         // Over the window you're in, or it could be hidden behind it.
-        let history = NSApp.keyWindow.flatMap { $0.title == HistoryPage.title ? $0 : nil }
-        guard let window = history ?? NSApp.windows.first(where: { $0.title == Umbra.name && $0.isVisible }) else { return then(alert.runModal()) }
+        func isOurs(_ window: NSWindow) -> Bool { window.isVisible && (window.title == Umbra.name || pages.has(window)) }
+        guard let window = NSApp.orderedWindows.first(where: isOurs) ?? NSApp.windows.first(where: isOurs) else { return then(alert.runModal()) }
         alert.beginSheetModal(for: window) { answer in MainActor.assumeIsolated { then(answer) } }
     }
 }

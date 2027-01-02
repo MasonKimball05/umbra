@@ -77,6 +77,7 @@ public indirect enum Split: Equatable, Sendable {
     func showSetup()
     func showFeedback(crashed: Bool)
     func showWebApps()
+    func showClaude()
     func showRuns()
     func showOverview()
     /// Whether that's open.
@@ -115,6 +116,8 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) lazy var updater = Updater(self)
     public private(set) lazy var webApps = WebApps { [weak self] in self?.publish(); self?.changed() } show: { [weak self] in self?.window?.open($0) }
     public private(set) lazy var runs = SnippetRuns { [weak self] in self?.changed() }
+    /// The Claude Code sessions you can attach to a terminal.
+    public private(set) lazy var claudes = Claudes { [weak self] in self?.changed() }
     public private(set) lazy var shortcuts = ShortcutPicker(self)
     var isOpen: Bool { isTicking }
     public private(set) lazy var history = CommandHistory { [weak self] in self?.changed() }
@@ -129,6 +132,7 @@ public indirect enum Split: Equatable, Sendable {
     private let hostStore = Store<[SavedHost]>(name: "hosts")
     private let snippetStore = Store<[Snippet]>(name: "snippets")
     private let setStore = Store<[TabSet]>(name: "workspaces")
+    private let savedWebStore = Store<[SavedWebApp]>(name: "saved-web-apps")
     private let tabStore = Store<[SavedTab]>(name: "tabs")
     let linkStore = Store<LinkList>(name: "links"), tabListStore = Store<TabList>(name: "tabs-open"), alertStore = Store<AlertList>(name: "alerts")
     var publishedTabs: TabList?, forHop: [(session: String, entry: AlertList.Entry)] = [], hopWait = 2.0, lastRefusal = Date.distantPast
@@ -156,7 +160,14 @@ public indirect enum Split: Equatable, Sendable {
         hosts = hostStore.load() ?? []
         snippets = snippetStore.load() ?? []
         sets = (setStore.load() ?? []).filter { !$0.tabs.isEmpty }
-        damaged = [settingsStore.isDamaged ? "settings" : nil, hostStore.isDamaged ? "hosts" : nil, snippetStore.isDamaged ? "snippets" : nil, setStore.isDamaged ? "workspaces" : nil].compactMap(\.self)
+        webApps.saved = savedWebStore.load() ?? []
+        claudes.closed = { [weak self] in self?.detach($0) }
+        claudes.named = { [weak self] in
+            guard let self else { return }
+            for session in sessions.values { if let key = session.attached?.key, let name = claudes.name(key) { session.attached?.name = name } }
+        }
+        webApps.explain = { [weak self] in self?.window?.showWebApps() }
+        damaged = [settingsStore.isDamaged ? "settings" : nil, hostStore.isDamaged ? "hosts" : nil, snippetStore.isDamaged ? "snippets" : nil, setStore.isDamaged ? "workspaces" : nil, savedWebStore.isDamaged ? "web apps" : nil].compactMap(\.self)
     }
 
     /// Opens last time's tabs, the way in for AIs and the list of devices.
@@ -208,7 +219,7 @@ public indirect enum Split: Equatable, Sendable {
     public func backUp() {
         window?.pickFile(saving: "Umbra Backup \(Folder.stamp().prefix(10)).json", in: Folder.home) { [weak self] path in
             guard let self else { return }
-            do { try Backup(settings: settings, hosts: hosts, snippets: snippets, workspaces: sets).write(to: URL(fileURLWithPath: path)) } catch {
+            do { try Backup(settings: settings, hosts: hosts, snippets: snippets, workspaces: sets, webApps: webApps.saved).write(to: URL(fileURLWithPath: path)) } catch {
                 Log.add("Backing up didn't work", error)
                 window?.tell("Umbra couldn't save the backup", error.localizedDescription)
             }
@@ -237,6 +248,7 @@ public indirect enum Split: Equatable, Sendable {
         if let new = found.hosts { hosts = new; keep(hostStore, new) }
         if let new = found.snippets { snippets = new; keep(snippetStore, new) }
         if let new = found.workspaces { sets = new.filter { !$0.tabs.isEmpty }; keep(setStore, sets) }
+        if let new = found.webApps { webApps.saved = new; keep(savedWebStore, new) }
         publish()
         changed()
     }
@@ -342,6 +354,36 @@ public indirect enum Split: Equatable, Sendable {
         if let wanted, wanted.id != webApps.machine?.id || !webApps.isLooking { webApps.look(at: wanted) }
         else if webApps.machine == nil, let only = machines.first(where: \.isOnline) { webApps.look(at: only) }
         window?.showWebApps()
+    }
+
+    /// Under a name of yours, in the sidebar and search.
+    public func save(_ tunnel: Tunnel) { save(tunnel.listener, on: tunnel.machine, name: tunnel.name) }
+    public func save(_ row: WebApps.Row) { if let machine = webApps.machine { save(row.listener, on: machine, name: row.name) } }
+    private func save(_ listener: Listener, on machine: Machine, name: String) {
+        guard let target = machine.target, !webApps.saved.contains(where: { $0.isSame(target, listener.port) }) else { return }
+        ask(webApp: SavedWebApp(name: name, target: target, machine: machine.name, port: listener.port, host: listener.host), "Save this web app", "It's listed with your devices and in search, and opens in one press. Umbra keeps its name, device and port, not what's on the page.")
+    }
+    public func rename(_ one: SavedWebApp) { ask(webApp: one, "Rename web app", "") }
+    private func ask(webApp one: SavedWebApp, _ title: String, _ words: String) {
+        window?.askText(title, words, one.name) { [weak self] name in
+            let name = Safety.line(name, most: 60)
+            guard let self, !name.isEmpty else { return }
+            var new = one
+            new.name = name
+            webApps.saved = webApps.saved.filter { $0.id != one.id } + [new]
+            webApps.rename(new)
+            keep(savedWebStore, webApps.saved)
+            publish()
+            changed()
+        }
+    }
+    public func delete(_ one: SavedWebApp) {
+        window?.confirm("Remove “\(one.name)” from your web apps?", "Only the saved entry goes. The app itself goes on there.", yes: "Remove") { [weak self] in
+            guard let self else { return }
+            webApps.saved.removeAll { $0.id == one.id }
+            keep(savedWebStore, webApps.saved)
+            changed()
+        }
     }
 
     public func showRuns(_ snippet: Snippet? = nil) {
@@ -886,7 +928,7 @@ public indirect enum Split: Equatable, Sendable {
             action("What's New", "In each version of Umbra") { [weak self] in self?.window?.showNews() },
             action("Send Feedback", "Report a problem or ask for something") { [weak self] in self?.window?.showFeedback(crashed: false) },
             action("Show Logs", "Errors and crashes, kept on this computer") { [weak self] in self?.showLogs() },
-            action("Back Up Settings", "With your hosts, snippets and workspaces") { [weak self] in self?.backUp() },
+            action("Back Up Settings", "With your hosts, snippets, workspaces and saved web apps") { [weak self] in self?.backUp() },
             action("Restore from Backup") { [weak self] in self?.restoreBackup() },
         ]
         all += SettingsPage.allCases.map { page in action("Settings: \(page.title)", page.words) { [weak self] in self?.window?.showSettings(page) } }
@@ -902,7 +944,9 @@ public indirect enum Split: Equatable, Sendable {
             all.append(session.isShared
                 ? action("Stop AI Access", session.title, .ai) { session.stopSharing() }
                 : action("Share This Terminal with AIs", session.title, .ai) { [weak self] in self?.askToShare(session) })
-            if !session.isShared { all[all.count - 1].keys = settings.keys(for: .shareAI)?.title ?? "" }
+            all.append(action("Attach a Claude Session", session.title, .ai) { [weak self] in self?.showClaude(session) })
+            if !session.isShared { all[all.count - 2].keys = settings.keys(for: .shareAI)?.title ?? "" }
+            if session.canRelink, let one = session.attached ?? session.lost { all.append(action("Relink “\(one.name)”", session.title, .ai) { [weak self] in self?.relink(session) }) }
         }
         all += tabs.enumerated().filter { $0.offset != selected }.map { index, tab in action(title(tab), "Go to tab \(index + 1)", .tab) { [weak self] in self?.select(index) } }
         all += hosts.map { host in action(host.name, "Connect to \(SSHTarget(host).label)", .host) { [weak self] in self?.open(host) } }
@@ -912,6 +956,7 @@ public indirect enum Split: Equatable, Sendable {
         all += snippets.map { snippet in action(snippet.name, snippet.runs ? "Run snippet" : "Type snippet", .snippet) { [weak self] in self?.use(snippet) } }
         all += sets.map { set in action(set.name, "Open workspace, \(set.words)", .tabs) { [weak self] in self?.open(set) } }
         all += machines.map { machine in action("Web Apps on \(machine.name)", machine.isOnline ? "" : "Offline", .web) { [weak self] in self?.showWebApps(machine) } }
+        all += webApps.saved.map { one in action(one.name, "Saved web app on \(one.machine)", .web) { [weak self] in self?.webApps.open(one) } }
         all += webApps.remembered.map { one in action(one.name, "Web app on \(one.machine.name)", .web) { [weak self] in self?.openWebApp(one.listener, on: one.machine, name: one.name) } }
         all += Layout.allCases.filter { $0 != settings.layout }.map { layout in action("Layout: \(layout.name)", layout.words, .look) { [weak self] in self?.settings.use(layout) } }
         all += Theme.all.map { theme in action("Theme: \(theme.name)", theme.isDark ? "Dark" : "Light", .look) { [weak self] in self?.use(theme) } }

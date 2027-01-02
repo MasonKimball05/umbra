@@ -38,7 +38,7 @@ struct EclipseSide: View {
                             .foregroundStyle(theme.faint.color).padding(.horizontal, 10).frame(height: 36).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(model.tip("New tab", .newTab))
                     VStack(spacing: 2) { ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { TabRow(index: $0, tab: $1) } }
-                    PlacesList(parts: [.hosts, .snippets])
+                    PlacesList(parts: [.hosts, .web, .snippets])
                     PlacesList(parts: [.workspaces])
                     if isShort { foot.padding(.horizontal, -6) }
                 }.padding(.horizontal, 6).padding(.bottom, 8)
@@ -152,7 +152,7 @@ struct TerminalButtons: View {
         let workspace = model.workspace, layout = isDown ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 2))
         layout {
             if hasSplit, workspace.session != nil { BarButton(icon: "square.split.2x1", title: "Split", help: model.tip("Split: two terminals side by side", .splitSide), showsWords: showsWords) { workspace.split(.sideBySide) } }
-            if let session = workspace.session, session.canShare { BarButton(icon: "sparkles", title: "Share with AI", help: model.tip("Let AIs read this terminal and suggest commands", .shareAI), showsWords: showsWords) { workspace.askToShare(session) } }
+            if let session = workspace.session, session.canShare { BarButton(icon: "sparkles", title: "Attach Claude", help: model.tip("Let a Claude session read this terminal and suggest commands", .attachClaude), showsWords: showsWords) { workspace.showClaude(session) } }
         }
     }
 }

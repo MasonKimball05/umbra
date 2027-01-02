@@ -115,8 +115,10 @@ enum WebAnswer: Equatable, Sendable {
     public fileprivate(set) var name: String
     public private(set) var state = State.opening
     public fileprivate(set) var isSecure = false
+    /// Opened from your list, perhaps with the Web Apps window closed. That opens if there's a problem.
+    fileprivate(set) var isFromList = false
     /// Whether it turned out to be a web page.
-    fileprivate(set) var isPage = false
+    public fileprivate(set) var isPage = false
     /// Its port on this computer.
     public let local: Int
     public var page: String { "\(isSecure ? "https" : "http")://localhost:\(local)" }
@@ -177,6 +179,18 @@ enum WebAnswer: Equatable, Sendable {
     func stop() { isOver = true; pty?.hangUp() }
 }
 
+/// One you keep by name, to open in one press.
+public struct SavedWebApp: Codable, Equatable, Identifiable, Sendable {
+    public var id = UUID().uuidString
+    public var name: String
+    var target: SSHTarget, machine: String, port: Int, host: String
+
+    var listener: Listener { Listener(port: port, host: host) }
+    /// From a backup, which could have anything in it.
+    func check() throws { _ = try SSH.forward(target, from: port, to: host, port) }
+    func isSame(_ target: SSHTarget?, _ port: Int) -> Bool { self.target == target && self.port == port }
+}
+
 /// Web pages on your other computers, opened in your browser through SSH.
 @MainActor public final class WebApps {
     /// One you've opened before.
@@ -194,6 +208,10 @@ enum WebAnswer: Equatable, Sendable {
     public private(set) var tunnels: [Tunnel] = []
     private var found: [Listener] = [], known: [Known], look = 0
     private let store = Store<[Known]>(name: "web-apps")
+    /// The ones you keep, by name.
+    public internal(set) var saved: [SavedWebApp] = [] { didSet { saved.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } } }
+    /// Shows the Web Apps window, which says what went wrong.
+    var explain: () -> Void = {}
     private let changed: () -> Void, show: (String) -> Void
     /// For tests, which have no other computer.
     var start: (SSHTarget, Int, Listener) throws -> [String] = { try SSH.forward($0, from: $1, to: $2.host, $2.port) }
@@ -215,7 +233,7 @@ enum WebAnswer: Equatable, Sendable {
     }
 
     /// For the palette.
-    var remembered: [(machine: Machine, listener: Listener, name: String)] { known.map { (Machine(target: $0.target, name: $0.machine, isOnline: true), Listener(port: $0.port, host: $0.host), $0.name) } }
+    var remembered: [(machine: Machine, listener: Listener, name: String)] { known.filter { one in !saved.contains { $0.isSame(one.target, one.port) } }.map { (Machine(target: $0.target, name: $0.machine, isOnline: true), Listener(port: $0.port, host: $0.host), $0.name) } }
 
     public func look(at new: Machine) {
         guard let target = new.target else { return }
@@ -248,7 +266,19 @@ enum WebAnswer: Equatable, Sendable {
         return nil
     }
 
-    public func open(_ listener: Listener, on machine: Machine, name: String = "") {
+    // MARK: The ones you keep
+
+    public func saved(_ tunnel: Tunnel) -> SavedWebApp? { saved.first { $0.isSame(tunnel.machine.target, tunnel.listener.port) } }
+    public func saved(_ row: Row) -> SavedWebApp? { saved.first { $0.isSame(machine?.target, row.listener.port) } }
+    public func tunnel(_ one: SavedWebApp) -> Tunnel? { tunnels.first { one.isSame($0.machine.target, $0.listener.port) } }
+    /// "mini, port 8090", or how it's going once you've opened it.
+    public func words(_ one: SavedWebApp) -> String { tunnel(one).map { $0.state == .open ? "Open at \($0.words)" : $0.words } ?? "\(one.machine), port \(one.port)" }
+    /// What a sidebar shows of them.
+    public var savedNow: String { saved.map { "\($0.id) \($0.name) \(words($0))" }.joined(separator: "\n") }
+
+    public func open(_ one: SavedWebApp) { open(one.listener, on: Machine(target: one.target, name: one.machine, isOnline: true), name: one.name, isFromList: true) }
+
+    public func open(_ listener: Listener, on machine: Machine, name: String = "", isFromList: Bool = false) {
         problem = nil
         if let open = tunnels.first(where: { $0.machine.id == machine.id && $0.listener.port == listener.port }) {
             if open.state == .open { show(open.page) }
@@ -264,8 +294,9 @@ enum WebAnswer: Equatable, Sendable {
                 guard let self, tunnels.contains(where: { $0 === tunnel }) else { return }
                 if let error { drop(tunnel, error.localizedDescription) } else { look(into: tunnel, target) }
             }
+            tunnel.isFromList = isFromList
             tunnels.append(tunnel)
-        } catch { problem = error.localizedDescription }
+        } catch { problem = error.localizedDescription; if isFromList { explain() } }
         changed()
     }
 
@@ -284,7 +315,8 @@ enum WebAnswer: Equatable, Sendable {
                 return drop(tunnel, answer == .nothing ? "Nothing answers on port \(port) of \(tunnel.machine.name)." : "What's on port \(port) of \(tunnel.machine.name) isn't a web page.")
             }
             (tunnel.isSecure, tunnel.isPage) = (isSecure, true)
-            if !title.isEmpty { tunnel.name = title }
+            // Your own name for it stays.
+            if let yours = saved(tunnel) { tunnel.name = yours.name } else if !title.isEmpty { tunnel.name = title }
             known.removeAll { $0.target == target && $0.port == port }
             known.insert(Known(target: target, machine: tunnel.machine.name, port: port, host: host, name: tunnel.name), at: 0)
             known = Array(known.prefix(40))
@@ -302,6 +334,9 @@ enum WebAnswer: Equatable, Sendable {
         tunnels.removeAll { $0 === tunnel }
         problem = why
         changed()
+        if why != nil, tunnel.isFromList { explain() }
     }
+    /// After you've named one.
+    func rename(_ one: SavedWebApp) { tunnel(one)?.name = one.name }
     func stopAll() { for tunnel in tunnels { tunnel.stop() }; tunnels = [] }
 }

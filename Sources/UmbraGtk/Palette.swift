@@ -82,7 +82,7 @@ import UmbraCore
         let workspace = owner.workspace, done: @MainActor () -> Void = { [unowned owner] in owner.hidePalette() }
         let now = switch page {
         case .home: "home \(workspace.canReopen)" + workspace.tabs.indices.map { "\(owner.look($0)) \(workspace.status(workspace.tabs[$0]))" }.joined() + "\(workspace.sets)"
-        case .places: "places \(workspace.devices) \(workspace.hosts)"
+        case .places: "places \(workspace.devices) \(workspace.hosts) \(workspace.webApps.savedNow)"
         case .snippets: "snippets \(workspace.snippets)"
         }
         guard now != shown else { return }
@@ -117,11 +117,11 @@ import UmbraCore
                 add(card, to: list)
             }
             let inside = column(0)
-            owner.drawPlaces(inside, devices: false, hosts: false, snippets: false, isRoomy: true, used: done)
+            owner.drawPlaces(inside, devices: false, hosts: false, web: false, snippets: false, isRoomy: true, used: done)
             add(inside, to: list)
         case .places, .snippets:
             let inside = column(0)
-            owner.drawPlaces(inside, devices: page == .places, hosts: page == .places, snippets: page == .snippets, sets: false, isRoomy: true, used: done)
+            owner.drawPlaces(inside, devices: page == .places, hosts: page == .places, web: page == .places, snippets: page == .snippets, sets: false, isRoomy: true, used: done)
             add(inside, to: list)
         }
     }

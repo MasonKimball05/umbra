@@ -240,6 +240,8 @@ import UmbraCore
             .item("Next Command") { workspace.jump(1) }, .line,
             .item("Split Side by Side") { workspace.split(.sideBySide) },
             .item("Split Top and Bottom") { workspace.split(.stacked) }, .line,
+            .item("Attach a Claude Session…") { workspace.showClaude(session) },
+        ] + (session.canRelink ? [.item("Relink Claude") { workspace.relink(session) }] : []) + [
             .item(session.isShared ? "Stop AI Access" : "Share with AIs…") { session.isShared ? session.stopSharing() : workspace.askToShare(session) },
             .item("Close") { workspace.focus(session.id); workspace.close() },
         ]
@@ -250,7 +252,7 @@ import UmbraCore
         for (name, isOn) in [("focused", isFocused && !isAlone), ("shadow", !isFocused && !isAlone), ("runs", runs)] {
             if isOn { gtk_widget_add_css_class(root, name) } else { gtk_widget_remove_css_class(root, name) }
         }
-        let now = "\(session.isShared) \(session.hasNotes) \(session.mode) \(isAlone) \(showsNotes) \(session.title)"
+        let now = "\(session.isShared) \(session.sharedWords) \(session.hasNotes) \(session.mode) \(isAlone) \(showsNotes) \(session.title)"
         guard now != bannerNow else { return }
         bannerNow = now
         gtk_widget_set_visible(banner, session.hasNotes || !isAlone ? 1 : 0)
@@ -264,10 +266,10 @@ import UmbraCore
             return
         }
         add(label("✦", "ai"), to: banner)
-        add(grows(label(runs ? "AIs can read this and run commands" : "AIs can read this", "ai")), to: banner)
+        add(grows(label(session.sharedWords, "ai")), to: banner)
         if !showsNotes { add(button("Notes", "flat", "compact") { [weak self] in self?.owner.openNotes() }, to: banner) }
         let stop = button("Stop", "flat", "compact") { [weak self] in self?.session.stopSharing() }
-        gtk_widget_set_tooltip_text(stop, "AIs can no longer read it. A command an AI started is interrupted.")
+        gtk_widget_set_tooltip_text(stop, session.attached == nil ? "AIs can no longer read it. A command an AI started is interrupted." : "Claude can no longer read it. A command it started is interrupted.")
         add(stop, to: banner)
         for child in [stop] { gtk_widget_set_valign(child, GTK_ALIGN_CENTER) }
     }

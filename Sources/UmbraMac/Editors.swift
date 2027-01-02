@@ -209,7 +209,7 @@ struct SettingsView: View {
             if let problem = model.workspace.aiProblem { Text(problem).foregroundStyle(.red) }
             Text("To let Claude Code use Umbra, run this once in a terminal:")
             HStack { Text(connect).font(.system(size: 11, design: .monospaced)).textSelection(.enabled); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(connect, forType: .string) } }
-            Text("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.").font(.caption).foregroundStyle(.secondary)
+            Text("It uses your Claude subscription. AIs see only the terminals they open, and the ones you share or attach them to.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -223,7 +223,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var help: some View {
         Section("Backup") {
-            labeled("Your settings, hosts, snippets and workspaces in one file") { Button("Back Up…") { model.workspace.backUp() }; Button("Restore…") { model.workspace.restoreBackup() } }
+            labeled("Your settings, hosts, snippets, workspaces and saved web apps in one file") { Button("Back Up…") { model.workspace.backUp() }; Button("Restore…") { model.workspace.restoreBackup() } }
             Text("Umbra also keeps a copy before each new version. Restore opens those.").font(.caption).foregroundStyle(.secondary)
         }
         Section("Help") {

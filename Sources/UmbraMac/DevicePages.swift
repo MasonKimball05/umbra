@@ -16,7 +16,14 @@ struct WebAppsPage: View {
             if !apps.tunnels.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Open now").fontWeight(.semibold)
-                    ForEach(apps.tunnels) { open($0, apps, theme) }
+                    ForEach(apps.tunnels) { open($0, workspace, theme) }
+                }
+            }
+            let kept = apps.saved.filter { apps.tunnel($0) == nil }
+            if !kept.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Saved").fontWeight(.semibold)
+                    ScrollView { VStack(spacing: 0) { ForEach(kept) { saved($0, workspace, theme) } } }.frame(height: CGFloat(min(kept.count, 4)) * 35).scrollBounceBehavior(.basedOnSize)
                 }
             }
             HStack(spacing: 8) {
@@ -27,7 +34,7 @@ struct WebAppsPage: View {
                 if let machine = apps.machine { Button("Look Again") { apps.look(at: machine) }.quiet(theme).disabled(apps.isLooking) }
             }
             if let problem = apps.problem { Text(problem).foregroundStyle(theme.warning.color).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
-            ScrollView { list(apps, theme) }.frame(maxHeight: .infinity)
+            ScrollView { list(workspace, theme) }.frame(maxHeight: .infinity)
             if apps.machine != nil { byHand(apps, theme) }
         }
     }
@@ -41,26 +48,45 @@ struct WebAppsPage: View {
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
 
-    private func open(_ tunnel: Tunnel, _ apps: WebApps, _ theme: Theme) -> some View {
-        HStack(spacing: 8) {
+    private func saved(_ one: SavedWebApp, _ workspace: Workspace, _ theme: Theme) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(verbatim: one.name).lineLimit(1)
+                Text(verbatim: workspace.webApps.words(one)).font(.system(size: 12)).foregroundStyle(theme.muted.color).lineLimit(1)
+                Spacer(minLength: 8)
+                Button("Rename…") { workspace.rename(one) }.quiet(theme).accessibilityLabel("Rename \(one.name)")
+                Button("Remove…") { workspace.delete(one) }.quiet(theme).accessibilityLabel("Remove \(one.name)")
+                Button("Open") { workspace.webApps.open(one) }.main(theme).accessibilityLabel("Open \(one.name)")
+            }.padding(.horizontal, 2).frame(height: 34)
+            Rectangle().fill(theme.border.color).frame(height: 1)
+        }
+    }
+
+    private func open(_ tunnel: Tunnel, _ workspace: Workspace, _ theme: Theme) -> some View {
+        let apps = workspace.webApps
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: tunnel.name).lineLimit(1)
                 Text(verbatim: "\(tunnel.machine.name), port \(tunnel.listener.port). \(tunnel.words)").font(.system(size: 11.5)).foregroundStyle(theme.muted.color).lineLimit(1).textSelection(.enabled)
             }
             Spacer(minLength: 8)
+            if tunnel.isPage { if let one = apps.saved(tunnel) { Button("Rename…") { workspace.rename(one) }.quiet(theme) } else { Button("Save…") { workspace.save(tunnel) }.quiet(theme).help("List it with your devices, to open it in one press") } }
             Button("Show") { apps.show(tunnel) }.main(theme).disabled(tunnel.state != .open).help("Show it in your browser")
             Button("Close") { apps.stop(tunnel) }.quiet(theme).help("Close the connection. The app itself goes on there.")
         }.padding(.horizontal, 12).frame(height: 46).background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.chrome.color))
     }
 
-    @ViewBuilder private func list(_ apps: WebApps, _ theme: Theme) -> some View {
-        let rows = apps.rows
+    @ViewBuilder private func list(_ workspace: Workspace, _ theme: Theme) -> some View {
+        let apps = workspace.webApps, rows = apps.rows
+        // A lazy list redraws a row only when something it was given has changed.
+        let unsaved = Set(rows.filter { apps.saved($0) == nil }.map(\.id))
         VStack(spacing: 0) {
             ForEach(rows) { row in
                 HStack(spacing: 8) {
                     Text(verbatim: row.name).lineLimit(1)
                     Text(verbatim: row.detail).font(.system(size: 12)).foregroundStyle(theme.muted.color).lineLimit(1)
                     Spacer(minLength: 8)
+                    if unsaved.contains(row.id) { Button("Save…") { workspace.save(row) }.quiet(theme).accessibilityLabel("Save \(row.name)") }
                     Button("Open") { if let machine = apps.machine { apps.open(row.listener, on: machine, name: row.name) } }.quiet(theme).accessibilityLabel("Open \(row.name)")
                 }.padding(.horizontal, 2).frame(height: 34)
                 Rectangle().fill(theme.border.color).frame(height: 1)

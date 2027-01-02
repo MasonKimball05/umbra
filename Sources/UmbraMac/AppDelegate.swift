@@ -115,6 +115,7 @@ import UmbraCore
             item(.showErrors, #selector(showErrors)), .separator(),
             item(.saveTabs, #selector(saveTabs)),
             item(.newHost, #selector(newHost)), .separator(),
+            item(.attachClaude, #selector(attachClaude)),
             item(.shareAI, #selector(toggleAI)),
             item("Set Up Command Marks…", #selector(setUpMarks)), .separator(),
             item(.close, #selector(closeSession)),
@@ -211,6 +212,7 @@ import UmbraCore
         case #selector(saveFile): return workspace.document?.isEdited == true
         case #selector(toggleSidebar): item.state = workspace.settings.showsSidebar ? .on : .off
         case #selector(toggleNotes): item.state = model.showsNotes ? .on : .off; return workspace.noted != nil
+        case #selector(attachClaude): return session != nil
         case #selector(toggleAI): item.title = session?.isShared == true ? "Stop AI Access" : "Share with AIs…"; return session != nil
         case #selector(askHop): item.isHidden = !workspace.apps.contains(.hop); return !item.isHidden && session != nil
         case #selector(showErrors): item.isHidden = !workspace.apps.contains(.perihelion); return workspace.canShowErrors
@@ -246,6 +248,7 @@ import UmbraCore
     @objc func openInPerihelion() { workspace.openInPerihelion() }
     @objc func saveTabs() { workspace.saveSet() }
     @objc func newHost() { model.edit(host: nil) }
+    @objc func attachClaude() { workspace.showClaude() }
     @objc func toggleAI() { if let session = workspace.session { session.isShared ? session.stopSharing() : workspace.askToShare(session) } }
     @objc func closeSession() { if model.isDropDownInFront { model.showDropDown(false) } else if let key = NSApp.keyWindow, key !== window { key.performClose(nil) } else { workspace.close() } }
     @objc func closeTab() { if model.isDropDownInFront { return model.showDropDown(false) }; workspace.close(tab: workspace.selected) }

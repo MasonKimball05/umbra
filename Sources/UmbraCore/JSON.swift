@@ -69,11 +69,19 @@ public final class Lines {
 public final class LineWriter: @unchecked Sendable {
     private let fd: Int32
     private let lock = NSLock()
+    private var isOver = false
     public init(_ fd: Int32) { self.fd = fd; Launch.letPipesBreak() }
+
+    /// Before its connection is closed, as that number may go to another one.
+    func stop() { lock.withLock { isOver = true } }
+
+    /// Ends the connection. Whoever reads from it then closes it.
+    func hangUp() { lock.withLock { if !isOver { shutdown(fd, Int32(SHUT_RDWR)) } } }
 
     @discardableResult public func write(_ line: Data) -> Bool {
         lock.withLock {
-            line.withUnsafeBytes { bytes in
+            if isOver { return false }
+            return line.withUnsafeBytes { bytes in
                 var sent = 0
                 while sent < bytes.count {
                     let count = Foundation.write(fd, bytes.baseAddress! + sent, bytes.count - sent)

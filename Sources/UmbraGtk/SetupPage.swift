@@ -142,7 +142,7 @@ import UmbraCore
         let workspace = owner.workspace, connect = SettingsWindow.connect
         let copy = button("Copy", "plain", "compact") { [window] in copyText(connect, from: window) }
         gtk_widget_set_valign(copy, GTK_ALIGN_START)
-        add(column(6, label("Claude Code", "title"), label("It can open terminals in Umbra and suggest commands. It sees only the terminals it opens and the ones you share. To allow that, run this once in a terminal:", "muted", wraps: true),
+        add(column(6, label("Claude Code", "title"), label("It can open terminals in Umbra and suggest commands. It sees only the terminals it opens, and the ones you share or attach it to. To allow that, run this once in a terminal:", "muted", wraps: true),
                    row(8, grows(styled(label(connect, "code", "detail", wraps: true, selectable: true), "command")), copy)), to: screen)
         add(column(6, label("Hop, Eclipse and Perihelion", "title"), label(workspace.apps.isEmpty ? "Umbra works with these apps. None of them is on this computer." : workspace.appsWords, "muted", wraps: true)), to: screen)
         if workspace.apps.contains(.eclipse) { check("Open web pages in Eclipse", nil, workspace.settings.pagesInEclipse) { workspace.settings.pagesInEclipse = $0 } }

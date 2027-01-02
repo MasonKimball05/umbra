@@ -136,6 +136,10 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
 
     // For the AI
     public private(set) var isShared = false
+    /// The one Claude Code session that may use it. nil while it's shared: any AI here may.
+    public internal(set) var attached: Attached?
+    /// The one that was, until its connection ended. It can't use this terminal.
+    public internal(set) var lost: Attached?
     public private(set) var openedBy: String?
     public var mode = AIMode.recommend { didSet { changed() } }
     public private(set) var notes = Notes()
@@ -146,7 +150,29 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     public var notesWords: String {
         mode == .run ? "AIs run commands here by themselves." : "Nothing runs until you press Run." + (suggestedBy == nil ? "" : " Any app or page can send this, so read each command first.")
     }
-    public var hasNotes: Bool { isShared || suggestedBy != nil }
+    /// Who may use it, for the bar above it.
+    public var sharedWords: String {
+        let who = attached.map { "“\($0.name)”" } ?? "AIs"
+        return "\(who) can read this" + (mode == .run ? " and run commands" : "")
+    }
+    /// Shown while there's nothing in the notes.
+    public var emptyNotes: String { "Ask \(attached.map { "“\($0.name)”" } ?? "an AI that's connected to Umbra, such as Claude Code,") for help with this terminal. What it suggests appears here." }
+    public func isAttached(to one: ClaudeSession) -> Bool { attached != nil && attached?.key == one.key }
+    /// Whether the Claude session you attached knows.
+    public var attachedWords: String? {
+        (attached ?? lost).map { one in
+            switch one.told {
+            case .telling: "Telling “\(one.name)”"
+            case .sent: "Umbra told “\(one.name)”. It hasn't used this terminal yet."
+            case .failed: "“\(one.name)” doesn't know yet."
+            case .lost: "“\(one.name)” lost its connection, so it can't use this terminal."
+            case .relinking: "Linking “\(one.name)” again"
+            case .connected: "Connected to “\(one.name)”."
+            }
+        }
+    }
+    public var canRelink: Bool { (attached ?? lost).map { ![.telling, .relinking].contains($0.told) } ?? false }
+    public var hasNotes: Bool { isShared || lost != nil || suggestedBy != nil }
     private var screen: Screen?
     private(set) var newlines = 0
     private(set) var received = 0
@@ -196,7 +222,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     static func environment(key: String? = nil) -> [String: String] {
         var all = ProcessInfo.processInfo.environment
         // Belonging to whatever started Umbra, not to a new terminal.
-        for name in ["UMBRA_KEY", "TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "STY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "UMBRA_HOME", "UMBRA_SHELL", "UMBRA_ZDOTDIR"] { all[name] = nil }
+        for name in ["UMBRA_KEY", "TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "STY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "UMBRA_HOME", "UMBRA_SHELL", "UMBRA_ZDOTDIR"] { all[name] = nil }
         all["TERM"] = "xterm-256color"
         all["COLORTERM"] = "truecolor"
         all["TERM_PROGRAM"] = "Umbra"
@@ -542,6 +568,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
             if exitCode != nil, data.contains(13) { start(columns: grid.columns, rows: grid.rows, again: isRetrying) }
             return
         }
+        lastIsAIs = false
         put(data)
     }
 
@@ -570,6 +597,8 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// Also on another computer, if its shell says.
     var whereabouts: (folder: String?, branch: String?) { isRemote ? said : (folder, nil) }
     /// Something an AI started, rather than you.
+    /// Whether an AI typed the last thing here.
+    private var lastIsAIs = false
     var isAIsCommand: Bool { notes.steps.contains { $0.status == .running && $0.byAI } }
 
     /// For session restore.
@@ -605,6 +634,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
     /// Lets AIs on this computer read this session, history included, and write in its notes.
     public func share() {
         guard canShare else { return }
+        lost = nil
         isShared = true
         let screen = Screen(columns: grid.columns, rows: grid.rows)
         screen.feed(recent)
@@ -612,10 +642,23 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         changed()
     }
 
+    /// From here on for that one only, on Recommend.
+    func attach(_ one: Attached) {
+        if isShared { stopSharing() }
+        share()
+        attached = isShared ? one : nil
+        changed()
+    }
+    /// The same answer for a stranger as for a terminal that isn't shared.
+    func mayUse(_ key: String?) -> Bool { isShared && (attached == nil || attached?.key == key) }
+
     /// Takes it all back, and interrupts anything the AI started.
     public func stopSharing() {
-        if notes.steps.contains(where: { $0.status == .running && $0.byAI }) { put(Data([3])) }
+        // A step can count as over before a slow start, so what's still running counts too.
+        if isAIsCommand || lastIsAIs && state == .running { put(Data([3])) }
+        lastIsAIs = false
         isShared = false
+        (attached, lost) = (nil, nil)
         screen = nil
         mode = .recommend
         changed()
@@ -653,6 +696,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         if state == .waitingForPassword { throw RunProblem.password }
         if state == .running && !anyway { throw RunProblem.busy }
         lastSent = Date()
+        lastIsAIs = false
         // Clears a half-typed line, so the two don't run together.
         put(Data((state == .running ? "" : "\u{15}").utf8) + Data(line.utf8) + Data([13]))
     }
@@ -664,6 +708,7 @@ public enum AIMode: String, Sendable, CaseIterable { case recommend, run }
         for other in notes.steps.indices where notes.steps[other].status == .running { notes.steps[other].status = .ran }
         notes.steps[index].status = .running
         notes.steps[index].byAI = byAI
+        lastIsAIs = byAI
         notes.steps[index].code = nil
         changed()
     }

@@ -337,6 +337,60 @@ extension WorkspaceTests {
         #expect(try await until { apps.tunnels.first?.state == .open })
     }
 
+    @Test func aWebAppIsSaved() async throws {
+        let workspace = Workspace(), window = FakeWindow(), apps = workspace.webApps
+        workspace.window = window
+        var page: Page?
+        defer { page?.stop(); workspace.end() }
+        apps.start = { _, local, _ in page = Page(local, "HTTP/1.1 200 OK\r\n\r\n<title>Homebase: sign in</title>"); return ["/bin/sleep", "60"] }
+        let mini = Machine(target: SSHTarget(address: "mini"), name: "mini", isOnline: true)
+        apps.open(Listener(port: 8090), on: mini)
+        #expect(try await until { !window.opened.isEmpty })
+        let first = try #require(apps.tunnels.first)
+        window.typed = " Home\nbase "
+        workspace.save(first)
+        let one = try #require(apps.saved.first)
+        #expect(one.name == "Home base" && first.name == "Home base" && apps.saved(first) == one && apps.remembered.isEmpty)
+        // Saved once, however often it's asked.
+        workspace.save(first)
+        #expect(apps.saved.count == 1 && apps.words(one) == "Open at localhost:\(first.local)")
+        apps.stop(first)
+        page?.stop()
+        #expect(apps.words(one) == "mini, port 8090")
+
+        // One press the next time, from the list or from search, under your name for it.
+        let next = Workspace(), other = FakeWindow()
+        next.window = other
+        defer { next.end() }
+        next.webApps.start = apps.start
+        #expect(next.webApps.saved == [one])
+        try #require(next.actions("Home base").first { $0.detail == "Saved web app on mini" }).run()
+        #expect(try await until { !other.opened.isEmpty })
+        let again = try #require(next.webApps.tunnel(one))
+        #expect(other.opened == again.page && again.name == "Home base" && !other.shown.contains("web apps"))
+        next.webApps.stop(again)
+        // The window comes up to say why it can't.
+        next.webApps.start = { _, _, _ in ["/bin/sh", "-c", "echo 'me@mini: Permission denied (publickey).'; exit 255"] }
+        next.webApps.open(one)
+        #expect(try await until { other.shown.contains("web apps") })
+        #expect(next.webApps.problem?.contains("SSH key") == true)
+
+        // In backups, and checked when it comes back.
+        let file = Folder.data.appendingPathComponent("web.json")
+        other.file = file.path
+        next.backUp()
+        next.delete(one)
+        #expect(next.webApps.saved.isEmpty && Workspace().webApps.saved.isEmpty)
+        next.restoreBackup()
+        #expect(next.webApps.saved == [one])
+        let text = try String(contentsOf: file, encoding: .utf8)
+        for (good, bad) in [("\"address\" : \"mini\"", "\"address\" : \"-oProxyCommand=x\""), ("\"host\" : \"localhost\"", "\"host\" : \"x -R 1:y\""), ("\"port\" : 8090", "\"port\" : 99999")] {
+            #expect(text.contains(good))
+            try text.replacingOccurrences(of: good, with: bad).write(to: file, atomically: true, encoding: .utf8)
+            #expect(throws: Problem.self) { try Backup.read(file) }
+        }
+    }
+
     @Test func workspacesAreSavedAndOpened() async throws {
         let workspace = Workspace(), window = FakeWindow()
         workspace.window = window

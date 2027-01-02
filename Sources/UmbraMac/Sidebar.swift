@@ -30,11 +30,11 @@ struct Sidebar: View {
     }
 }
 
-/// Your saved workspaces, devices, hosts and snippets. Each layout shows them in its own place.
+/// Your saved workspaces, devices, hosts, web apps and snippets. Each layout shows them in its own place.
 struct PlacesList: View {
-    enum Part { case workspaces, devices, hosts, snippets }
+    enum Part { case workspaces, devices, hosts, web, snippets }
     @EnvironmentObject var model: AppModel
-    var parts: Set<Part> = [.workspaces, .devices, .hosts, .snippets]
+    var parts: Set<Part> = [.workspaces, .devices, .hosts, .web, .snippets]
     var on: Theme?
     /// Called once something here has been used.
     var used: () -> Void = {}
@@ -69,6 +69,7 @@ struct PlacesList: View {
                     }
             }
         }
+        if parts.contains(.web) { webApps }
         if parts.contains(.snippets) { snippets }
         if parts.contains(.workspaces) { sets }
     }
@@ -86,6 +87,25 @@ struct PlacesList: View {
                         Button("Rename…") { workspace.rename(set) }
                         Divider()
                         Button("Delete…", role: .destructive) { workspace.delete(set) }
+                    }
+            }
+        }
+    }
+
+    private var webApps: some View {
+        let workspace = model.workspace, apps = workspace.webApps
+        return Group {
+            heading("Web apps") { used(); workspace.showWebApps() }
+            if apps.saved.isEmpty { note("Save pages your devices serve, to open them in one press.") }
+            ForEach(apps.saved) { one in
+                let tunnel = apps.tunnel(one), open = { apps.open(one); used() }
+                Row(theme: theme, icon: "globe", title: one.name, detail: apps.words(one), isLit: true, sides: tunnel.map { tunnel in [("Close", "Close the connection. The app itself goes on there.", { apps.stop(tunnel) })] } ?? (on == nil ? [] : [("Open", "Open it in your browser", open)]), run: open)
+                    .contextMenu {
+                        Button("Open") { apps.open(one) }
+                        if let tunnel { Button("Close") { apps.stop(tunnel) } }
+                        Button("Rename…") { workspace.rename(one) }
+                        Divider()
+                        Button("Remove…", role: .destructive) { workspace.delete(one) }
                     }
             }
         }

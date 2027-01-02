@@ -18,6 +18,14 @@ struct NotesView: View {
                     IconButton(name: "sidebar.right", help: model.tip("Hide the notes", .notes)) { model.showsNotes = false }
                 }
                 if session.isShared { ModeSwitch(session: session) }
+                if let words = session.attachedWords {
+                    Text(words).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        if session.attached?.told == .failed { Button("Tell It Again") { model.workspace.tellAgain(session) }.quiet(theme) }
+                        Button("Relink") { model.workspace.relink(session) }.quiet(theme).disabled(!session.canRelink).help("Connect to it again and tell it how to use this terminal, if something's wrong")
+                        if session.attached == nil { Button("Detach") { session.stopSharing() }.quiet(theme).help("Forget this Claude session here") }
+                    }
+                }
                 if let source = session.suggestedSource { Text(source).font(.system(size: 12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
                 Text(session.notesWords).font(.system(size: 11.5)).foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
             }.padding(.leading, 14).padding(.trailing, 10).padding(.top, 8).padding(.bottom, 12)
@@ -25,7 +33,7 @@ struct NotesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if notes.summary.isEmpty && notes.steps.isEmpty {
-                        Text("Ask an AI that's connected to Umbra, such as Claude Code, for help with this terminal. What it suggests appears here.").font(.system(size: 12.5)).foregroundStyle(theme.muted.color)
+                        Text(session.emptyNotes).font(.system(size: 12.5)).foregroundStyle(theme.muted.color)
                     }
                     if !notes.summary.isEmpty { written(notes.summary, code: 12).font(.system(size: 13)).lineSpacing(2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.bottom, 16) }
                     ForEach(Array(notes.steps.enumerated()), id: \.element.id) { index, step in

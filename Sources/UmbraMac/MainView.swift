@@ -120,6 +120,8 @@ struct TabMenu: View {
         let workspace = model.workspace, isDown = model.theme.layout == .eclipse
         if let session = workspace.sessions[tab.focused] {
             Button("Rename…") { rename(session) }
+            Button("Attach a Claude Session…") { workspace.showClaude(session) }
+            if session.canRelink { Button("Relink Claude") { workspace.relink(session) } }
             Button(session.isShared ? "Stop AI Access" : "Share with AIs…") { session.isShared ? session.stopSharing() : workspace.askToShare(session) }
             Divider()
             Button("Split Side by Side") { workspace.select(index); workspace.split(.sideBySide) }
@@ -302,10 +304,10 @@ struct TerminalFrame: View {
         return HStack(spacing: 8) {
             if session.isShared {
                 Image(systemName: "sparkles").foregroundStyle(theme.ai.color)
-                Text(session.mode == .run ? "AIs can read this and run commands" : "AIs can read this").foregroundStyle(theme.ai.color).lineLimit(1)
+                Text(session.sharedWords).foregroundStyle(theme.ai.color).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if !model.showsNotes { Button("Notes") { model.showsNotes = true }.buttonStyle(.plain).foregroundStyle(theme.muted.color) }
-                Button("Stop") { session.stopSharing() }.buttonStyle(.plain).fontWeight(.semibold).help("AIs can no longer read it. A command an AI started is interrupted.")
+                Button("Stop") { session.stopSharing() }.buttonStyle(.plain).fontWeight(.semibold).help(session.attached == nil ? "AIs can no longer read it. A command an AI started is interrupted." : "Claude can no longer read it. A command it started is interrupted.")
             } else {
                 Text(session.suggestedBy == nil ? session.title : "Commands from another app are waiting in the notes").foregroundStyle(theme.muted.color).lineLimit(1).truncationMode(.middle)
                 Spacer()

@@ -27,6 +27,7 @@ import UmbraCore
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)
     }
+    func has(_ window: NSWindow) -> Bool { windows.values.contains(window) }
     func isShown(_ title: String) -> Bool { windows[title]?.isVisible == true }
     func close(_ title: String) { windows[title]?.close() }
     func closeAll() { for window in windows.values { window.close() } }

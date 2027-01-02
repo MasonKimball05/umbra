@@ -2,6 +2,18 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+<!-- For the next release, once it has a number:
+
+- Attach Claude connects a Claude Code session you have open to a terminal. Umbra tells it how to use that terminal, and no other AI can read it.
+- Relink connects an attached Claude session again and tells it again, if it stops answering or you've resumed it.
+- Claude sessions that are open already have to be started again before you can attach them.
+- Save web pages from your other devices by name. They're with your devices, and one press connects and opens them.
+- Questions open over the window you're in, no longer behind it.
+- Stop now also interrupts an AI's command that was slow to start.
+- On Ubuntu, a tab's menu can be read in the Hop layout with a light theme.
+
+-->
+
 ## 27.1.0.0
 
 - This is Umbra 1.0. From now on its versions start with the year, like Eclipse's, so 1.0 is called 27.1.0.0.

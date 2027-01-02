@@ -153,6 +153,7 @@ func styles(_ t: Theme, _ settings: Preferences) -> String {
     .island .muted, .island .heading { color: \(i.muted.css); } .island .accent { color: \(i.accent.css); } .island .ai { color: \(i.ai.css); }
     .island button.flat { color: \(i.text.css); }
     .island button.flat:hover { background: rgba(255,255,255,0.09); }
+    .island popover button.flat, .island popover .muted { color: \(t.text.css); } .island popover button.flat:hover { background: \(t.text.css(0.08)); }
     .island button.door { color: \(i.text.css); background: rgba(255,255,255,0.14); } .island button.door:hover { background: rgba(255,255,255,0.24); }
     .island button.door.bare { background: transparent; } .island button.door.bare:hover { background: rgba(255,255,255,0.09); }
     .island button.image-button { color: \(i.muted.css); }

@@ -69,21 +69,21 @@ struct Versions: Codable, Equatable {
     }
 }
 
-/// Your settings, hosts, snippets and workspaces in one file. No passwords or keys: Umbra has none.
+/// Your settings, hosts, snippets, workspaces and saved web apps in one file. No passwords or keys: Umbra has none.
 public struct Backup: Codable, Equatable, Sendable {
     static let kind = "umbra-backup"
-    static let names = ["settings", "hosts", "snippets", "workspaces"]
+    static let names = ["settings", "hosts", "snippets", "workspaces", "saved-web-apps"]
     static let kept = 5
     static var folder: URL { Folder.data.appendingPathComponent("backups") }
 
     var format = Backup.kind
     public var version = Umbra.version, made = Date()
-    public var settings: Preferences?, hosts: [SavedHost]?, snippets: [Snippet]?, workspaces: [TabSet]?
+    public var settings: Preferences?, hosts: [SavedHost]?, snippets: [Snippet]?, workspaces: [TabSet]?, webApps: [SavedWebApp]?
 
     /// From the files, without changing any. One that's damaged is left out.
     static func now() -> Backup {
         func read<T: Decodable>(_ name: String) -> T? { (try? Data(contentsOf: Folder.data.appendingPathComponent(name + ".json"))).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
-        return Backup(settings: read("settings"), hosts: read("hosts"), snippets: read("snippets"), workspaces: read("workspaces"))
+        return Backup(settings: read("settings"), hosts: read("hosts"), snippets: read("snippets"), workspaces: read("workspaces"), webApps: read("saved-web-apps"))
     }
 
     func write(to file: URL) throws {
@@ -101,6 +101,7 @@ public struct Backup: Codable, Equatable, Sendable {
               let found = try? decoder.decode(Backup.self, from: Data(contentsOf: file)), found.format == kind else { throw Problem("That file isn't an Umbra backup.") }
         for host in found.hosts ?? [] { try SSH.check(SSHTarget(host)) }
         for target in (found.workspaces ?? []).flatMap(\.targets) { try SSH.check(target) }
+        for one in found.webApps ?? [] { try one.check() }
         return found
     }
 
@@ -116,7 +117,8 @@ public struct Backup: Codable, Equatable, Sendable {
     /// "3 hosts, 12 snippets and 1 workspace"
     var words: String {
         func count(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
-        let (hosts, snippets) = (count(hosts?.count ?? 0, "host"), count(snippets?.count ?? 0, "snippet"))
-        return workspaces.map { "\(hosts), \(snippets) and \(count($0.count, "workspace"))" } ?? "\(hosts) and \(snippets)"
+        // An older Umbra's has no workspaces or web apps in it.
+        let all = [count(hosts?.count ?? 0, "host"), count(snippets?.count ?? 0, "snippet"), workspaces.map { count($0.count, "workspace") }, webApps.map { count($0.count, "saved web app") }].compactMap(\.self)
+        return all.dropLast().joined(separator: ", ") + " and " + all.last!
     }
 }

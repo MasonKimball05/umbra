@@ -88,8 +88,10 @@ extension Umbra {
 
     public static let devWords = "Umbra Dev doesn't update itself. scripts/build-dev.sh makes a new one."
 
+    /// What Claude Code calls its connection to this one.
+    static let connection = isDev ? "umbra-dev" : "umbra"
     /// What lets Claude Code use this Umbra. `folder` is where its programs are.
     public static func connect(_ folder: URL) -> String {
-        "claude mcp add --scope user \(isDev ? "umbra-dev" : "umbra") -- '\(folder.appendingPathComponent("umbra-mcp").path)'"
+        "claude mcp add --scope user \(connection) -- '\(folder.appendingPathComponent("umbra-mcp").path)'"
     }
 }

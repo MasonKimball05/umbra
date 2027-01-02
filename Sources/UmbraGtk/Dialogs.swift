@@ -264,7 +264,7 @@ import UmbraCore
         let copy = button("Copy", "plain", "compact") { [window] in copyText(Self.connect, from: window) }
         gtk_widget_set_valign(copy, GTK_ALIGN_START)
         add(row(8, grows(styled(label(Self.connect, "code", "detail", wraps: true, selectable: true), "command")), copy), to: all)
-        add(label("It uses your Claude subscription. AIs see only the terminals they open and the ones you share.", "muted", "detail", wraps: true), to: all)
+        add(label("It uses your Claude subscription. AIs see only the terminals they open, and the ones you share or attach them to.", "muted", "detail", wraps: true), to: all)
         start(.updates)
         add(news.widget, to: all)
         add(newsButtons, to: all)
@@ -277,7 +277,7 @@ import UmbraCore
         }
         start(.help)
         add(label("Backup", "title"), to: all)
-        line("Your settings, hosts, snippets and workspaces in one file", ("Back Up…", { workspace.backUp() }), ("Restore…", { workspace.restoreBackup() }))
+        line("Your settings, hosts, snippets, workspaces and saved web apps in one file", ("Back Up…", { workspace.backUp() }), ("Restore…", { workspace.restoreBackup() }))
         add(label("Umbra also keeps a copy before each new version. Restore opens those.", "muted", "detail", wraps: true), to: all)
         add(label("Help", "title"), to: all)
         line("Something wrong, or an idea?", ("Show Logs", { workspace.showLogs() }), ("Send Feedback…", { [unowned owner] in owner.showFeedback(crashed: false) }))

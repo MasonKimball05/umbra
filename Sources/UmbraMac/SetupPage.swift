@@ -146,7 +146,7 @@ struct SetupPage: View {
         let workspace = model.workspace, connect = Umbra.connect(Bundle.main.executableURL!.deletingLastPathComponent())
         VStack(alignment: .leading, spacing: 6) {
             Text("Claude Code").fontWeight(.semibold)
-            Text("It can open terminals in Umbra and suggest commands. It sees only the terminals it opens and the ones you share. To allow that, run this once in a terminal:").foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
+            Text("It can open terminals in Umbra and suggest commands. It sees only the terminals it opens, and the ones you share or attach it to. To allow that, run this once in a terminal:").foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
             card(theme) {
                 HStack(alignment: .top) {
                     Text(connect).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

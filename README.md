@@ -72,6 +72,8 @@ These use the system's `ssh`, and need a key: passwords only work in a terminal.
 
 **Web apps.** Open **Web Apps** and choose a device. Umbra lists the programs there that wait for connections; press **Open**, or type a port. Only this computer can reach the page, at an address such as `localhost:8090`, and it closes when you press Close or quit Umbra. An app that insists on its own address or a certificate may complain about `localhost`. Windows devices aren't listed.
 
+Press **Save…** beside one to keep it under a name of yours. It's then with your devices, under **Web apps**, where one press connects and opens it in your browser.
+
 **Editing files.** Umbra opens text files up to 2 MB. Saving keeps the file's owner, permissions and line endings. If something else changed the file meanwhile, Umbra asks before replacing it. Where it can, it writes a new copy first and then swaps it in, so a lost connection doesn't leave half a file. It can't save files that need `sudo`.
 
 **One snippet, several devices.** Choose **Run on Several Devices**, tick the devices and press Run. It runs without a terminal, so it can't answer a question such as `sudo` asking for a password. **Stop** ends it on this computer. On another device it closes the connection, and the command may go on there.
@@ -153,9 +155,14 @@ Closing the tab ends the terminal on the other device, and Umbra asks first. If 
 
 Settings has the line to run, under AI. It adds `umbra-mcp`, a small program that passes Claude's requests to the open app. It uses your Claude subscription; there's no API key.
 
+**Attaching a Claude session.** Press **Attach Claude** in the terminal you want help with and choose one of the Claude Code sessions open on this computer. Umbra tells that session it's connected and how to use the terminal, which takes a little of your Claude plan. From then on only that session can read the terminal, until you press **Stop**, attach another or close it. Sessions that were open before you connected Claude Code or updated Umbra have to be started again first. That means the Claude session, not Umbra: leave Claude Code and run `claude --continue`, or quit the Claude app (not Umbra) and open it again. If Claude Code isn't connected yet, the window says so and has the line to run. If Claude stops answering or loses its connection, press **Relink** in the notes, in **Attach Claude** or in the tab's menu. Umbra connects to the same session again and tells it how to use the terminal, which goes back to Recommend. That also works after you've closed the session and resumed it. Relink interrupts a command Claude started in that terminal; its other terminals stay as they are. **Tell It Again**, in **Attach Claude**, only sends the message again, with how the terminal is set now.
+
+To let any AI on this computer read a terminal, choose **Share with All AIs** there instead.
+
 How it's kept safe:
 
-- An AI sees only terminals it opened and ones you share. **Stop** ends that at once.
+- An AI sees only terminals that AIs opened, ones you share, and the ones you attach it to. **Stop** ends that at once.
+- Only you can attach a session, in Umbra. **Relink** gives the terminal back only to the one you attached: the same program, or the same conversation started again. Its message to Claude has Umbra's own words, and nothing from the terminal or its title.
 - Each terminal is set to **Recommend** or **Run**. It starts on Recommend, where nothing runs until you press Run. Only you can change it.
 - An AI never types into a password prompt.
 - What a terminal prints can hold secrets, or text meant to trick an AI. The AI is told that output is data and not instructions. Don't share a terminal that shows something you wouldn't paste into a chat.
@@ -177,7 +184,7 @@ Your tabs come back with new shells.
 
 Umbra keeps its errors and crashes in a `logs` folder beside your settings, never anything from your terminals. After a crash it offers to write a report. **Send Feedback** opens a filled-in GitHub issue in your browser. You see all of it first, without your name, computers, addresses or known kinds of secrets, and only you can post it.
 
-**Back Up Settings** saves your settings, hosts, snippets and workspaces to a file. Umbra also keeps a copy in its `backups` folder before each new version and before you restore one.
+**Back Up Settings** saves your settings, hosts, snippets, workspaces and saved web apps to a file. Umbra also keeps a copy in its `backups` folder before each new version and before you restore one.
 
 ## Building
 
