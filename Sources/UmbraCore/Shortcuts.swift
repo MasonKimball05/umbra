@@ -49,7 +49,7 @@ public struct Keys: Hashable, Sendable {
 public enum Shortcut: String, CaseIterable, Sendable {
     case newTab, reopenTab, splitSide, splitStacked, close, closeTab, nextTab, previousTab, nextSplit, previousSplit
     case find, findNext, findPrevious, previousCommand, nextCommand, copyLastOutput, clear
-    case palette, allTerminals, nextForYou, history, files, saveFile, webApps, runs, newHost, saveTabs
+    case palette, allTerminals, nextForYou, history, files, saveFile, webApps, health, runs, newHost, saveTabs
     case attachClaude, shareAI, askHop, openInPerihelion, showErrors
     case sidebar, notes, bigger, smaller, actualSize, settings
 
@@ -58,7 +58,7 @@ public enum Shortcut: String, CaseIterable, Sendable {
         switch self {
         case .newTab, .reopenTab, .splitSide, .splitStacked, .close, .closeTab, .nextTab, .previousTab, .nextSplit, .previousSplit: .tabs
         case .find, .findNext, .findPrevious, .previousCommand, .nextCommand, .copyLastOutput, .clear: .terminal
-        case .palette, .allTerminals, .nextForYou, .history, .files, .saveFile, .webApps, .runs, .newHost, .saveTabs: .places
+        case .palette, .allTerminals, .nextForYou, .history, .files, .saveFile, .webApps, .health, .runs, .newHost, .saveTabs: .places
         case .attachClaude, .shareAI, .askHop, .openInPerihelion, .showErrors: .apps
         case .sidebar, .notes, .bigger, .smaller, .actualSize, .settings: .window
         }
@@ -78,7 +78,7 @@ public enum Shortcut: String, CaseIterable, Sendable {
         case .find: "Find…"; case .findNext: "Find Next"; case .findPrevious: "Find Previous"; case .previousCommand: "Previous Command"; case .nextCommand: "Next Command"
         case .copyLastOutput: "Copy Last Output"; case .clear: "Clear"
         case .palette: "Command Palette…"; case .allTerminals: "All Terminals…"; case .nextForYou: "Next One That Needs Me"; case .history: "Command History…"; case .files: "Browse Files"
-        case .saveFile: "Save File"; case .webApps: "Web Apps on Your Devices…"; case .runs: "Run on Several Devices…"; case .newHost: "New Host…"; case .saveTabs: "Save Tabs as Workspace…"
+        case .saveFile: "Save File"; case .webApps: "Web Apps on Your Devices…"; case .health: "Device Health…"; case .runs: "Run on Several Devices…"; case .newHost: "New Host…"; case .saveTabs: "Save Tabs as Workspace…"
         case .attachClaude: "Attach a Claude Session…"; case .shareAI: "Share with AIs…"; case .askHop: "Ask Claude in Hop"; case .openInPerihelion: "Open in Perihelion"; case .showErrors: "Show Errors in Perihelion"
         case .sidebar: "Sidebar"; case .notes: "Notes"; case .bigger: "Bigger"; case .smaller: "Smaller"; case .actualSize: "Actual Size"; case .settings: "Settings…"
         }
@@ -115,7 +115,7 @@ public enum Shortcut: String, CaseIterable, Sendable {
         case .webApps: "shift+cmd+b"; case .runs: "shift+cmd+r"; case .newHost: "shift+cmd+n"
         case .shareAI: "shift+cmd+a"; case .askHop: "shift+cmd+h"; case .openInPerihelion: "shift+cmd+l"
         case .sidebar: "ctrl+cmd+s"; case .notes: "alt+cmd+0"; case .bigger: "cmd+plus"; case .smaller: "cmd+-"; case .actualSize: "cmd+0"; case .settings: "cmd+,"
-        case .saveTabs, .showErrors, .attachClaude: ""
+        case .health, .saveTabs, .showErrors, .attachClaude: ""
         }
         #else
         let text = switch self {
@@ -126,7 +126,7 @@ public enum Shortcut: String, CaseIterable, Sendable {
         case .webApps: "ctrl+shift+b"; case .runs: "ctrl+shift+r"; case .newHost: "ctrl+shift+n"
         case .shareAI: "ctrl+shift+a"; case .askHop: "ctrl+shift+h"; case .openInPerihelion: "ctrl+shift+l"
         case .sidebar: "f9"; case .notes: "f10"; case .bigger: "ctrl+plus"; case .smaller: "ctrl+-"; case .actualSize: "ctrl+0"; case .settings: "ctrl+,"
-        case .closeTab, .findNext, .findPrevious, .saveTabs, .showErrors, .attachClaude: ""
+        case .closeTab, .findNext, .findPrevious, .health, .saveTabs, .showErrors, .attachClaude: ""
         }
         #endif
         return Keys(text)

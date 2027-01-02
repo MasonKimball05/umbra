@@ -43,6 +43,7 @@ struct MainView: View {
         .environment(\.colorScheme, theme.isDark ? .dark : .light)
         .sheet(item: $model.hostSheet) { HostEditor(host: $0) }
         .sheet(item: $model.snippetSheet) { SnippetEditor(snippet: $0) }
+        .sheet(item: $model.fillSheet) { FillSheet(filling: $0) }
     }
 }
 

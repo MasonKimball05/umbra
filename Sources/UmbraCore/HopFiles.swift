@@ -82,10 +82,10 @@ extension Workspace {
         guard let session else { edit(snippet); return }
         let place = Safety.line(session.title, most: 40)
         window?.choose(snippet.name, snippet.command, ["Copy", snippet.runs ? "Run in “\(place)”" : "Type in “\(place)”", "Cancel"]) { [weak self, weak session] in
-            if $0 == 0 { self?.window?.copy(snippet.command) }
+            if $0 == 0 { self?.fill(snippet, yes: "Copy") { self?.window?.copy($0.command) } }
             guard $0 == 1, let self, let session, sessions[session.id] != nil else { return }
             focus(session.id)
-            use(snippet)
+            use(snippet, in: session)
         }
     }
     private func edit(_ snippet: Snippet) { window?.edit(snippet: snippet) }

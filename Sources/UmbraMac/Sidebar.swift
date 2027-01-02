@@ -43,10 +43,10 @@ struct PlacesList: View {
     var body: some View {
         let workspace = model.workspace
         if parts.contains(.devices) {
-            heading("Your devices")
+            heading("Your devices", adds: "Health", icon: "waveform.path.ecg") { used(); workspace.showHealth() }
             if !workspace.isTailscaleOn { note("Turn on Tailscale to see your devices here.") }
             ForEach(workspace.devices) { device in
-                Row(theme: theme, icon: Self.icon(device), title: device.name, detail: device.isMe ? "This \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline", isLit: device.isOnline,
+                Row(theme: theme, icon: Self.icon(device), title: device.name, detail: device.isMe ? "This \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline", trouble: workspace.trouble(device), isLit: device.isOnline,
                     sides: doors(device)) {
                     model.go(device)
                     used()
@@ -58,11 +58,12 @@ struct PlacesList: View {
             heading("Hosts") { model.edit(host: nil) }
             if workspace.hosts.isEmpty { note("Save other computers you connect to.") }
             ForEach(workspace.hosts) { host in
-                Row(theme: theme, icon: "network", title: host.name, detail: SSHTarget(host).label, isLit: true, sides: terminal { workspace.open(host); used() } + [("Files", "Browse its files", { browse(host) })] + web(workspace.machine(host))) { workspace.open(host); used() }
+                Row(theme: theme, icon: "network", title: host.name, detail: SSHTarget(host).label, trouble: workspace.trouble(host), isLit: true, sides: terminal { workspace.open(host); used() } + [("Files", "Browse its files", { browse(host) })] + web(workspace.machine(host))) { workspace.open(host); used() }
                     .contextMenu {
                         Button("Open Terminal") { workspace.open(host) }
                         Button("Browse Files") { browse(host) }
                         Button("Web Apps…") { workspace.showWebApps(workspace.machine(host)) }
+                        Button("Device Health…") { workspace.showHealth() }
                         Button("Edit…") { model.edit(host: host) }
                         Divider()
                         Button("Delete…", role: .destructive) { model.confirm("Delete “\(host.name)”?", "Only the saved entry goes. Nothing changes on that computer.", yes: "Delete") { workspace.delete(host) } }
@@ -152,11 +153,11 @@ struct PlacesList: View {
 
     private func browse(_ host: SavedHost) { model.workspace.openFiles(.device(SSHTarget(host), name: host.name)); used() }
 
-    private func heading(_ title: String, adds: String = "Add", add: (() -> Void)? = nil) -> some View {
+    private func heading(_ title: String, adds: String = "Add", icon: String = "plus", add: (() -> Void)? = nil) -> some View {
         HStack {
             Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(theme.faint.color)
             Spacer()
-            if let add { Button(action: add) { HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold)); Text(adds).font(.system(size: 11.5)) }.padding(.horizontal, 6).frame(height: 20).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(theme.faint.color).accessibilityLabel(adds == "Add" ? "Add to \(title)" : adds) }
+            if let add { Button(action: add) { HStack(spacing: 4) { Image(systemName: icon).font(.system(size: 9.5, weight: .semibold)); Text(adds).font(.system(size: 11.5)) }.padding(.horizontal, 6).frame(height: 20).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(theme.faint.color).accessibilityLabel(adds == "Add" ? "Add to \(title)" : adds) }
         }.padding(.leading, 10).padding(.trailing, 4).frame(height: 22).padding(.top, 14).padding(.bottom, 2)
     }
 
@@ -164,7 +165,10 @@ struct PlacesList: View {
 
     private struct Row: View {
         let theme: Theme
-        let icon: String, title: String, detail: String, isLit: Bool
+        let icon: String, title: String, detail: String
+        /// Said instead of the detail.
+        var trouble: String?
+        let isLit: Bool
         let sides: [Door]
         let run: () -> Void
         @State private var isHovered = false
@@ -174,7 +178,7 @@ struct PlacesList: View {
                     Image(systemName: icon).font(.system(size: 14)).frame(width: 20).foregroundStyle(isLit ? theme.accent.color : theme.faint.color)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).font(.system(size: 13)).foregroundStyle(isLit ? theme.text.color : theme.faint.color)
-                        Text(detail).font(.system(size: 11)).foregroundStyle(theme.faint.color)
+                        Text(trouble ?? detail).font(.system(size: 11)).foregroundStyle((trouble == nil ? theme.faint : theme.warning).color)
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }
@@ -206,6 +210,7 @@ struct DeviceMenu: View {
         if device.isMe { Button("New Terminal") { model.workspace.newTab(.local(folder: nil)) } } else if device.takesSSH { Button("Open Terminal") { model.workspace.open(device) } }
         if !device.isMe { Button(device.takesSSH ? "Browse Files" : "Send Files…") { model.files(device) } }
         if let machine = model.workspace.machine(device) { Button("Web Apps…") { model.workspace.showWebApps(machine) } }
+        if device.isMe || model.workspace.machine(device) != nil { Button("Device Health…") { model.workspace.showHealth() } }
         Button("Copy Address") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(device.address, forType: .string) }
     }
 }

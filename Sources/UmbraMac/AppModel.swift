@@ -23,6 +23,7 @@ typealias Layout = UmbraCore.Layout
     @Published var settingsPage = SettingsPage.appearance { didSet { if settingsPage != .shortcuts { workspace.shortcuts.cancel() } } }
     @Published var hostSheet: SavedHost?
     @Published var snippetSheet: Snippet?
+    @Published var fillSheet: Filling?
     var isMinimized = false
     @Published private var systemIsDark = AppModel.isDark
     var openSettings: () -> Void = {}
@@ -119,7 +120,8 @@ typealias Layout = UmbraCore.Layout
     func showFind() { find(.showFindPanel) }
     func showSettings(_ page: SettingsPage? = nil) { if let page { settingsPage = page }; openSettings() }
     func edit(host: SavedHost?) { hostSheet = host ?? SavedHost(name: "", address: "") }
-    func edit(snippet: Snippet?) { snippetSheet = snippet ?? Snippet(name: "", command: "") }
+    func edit(snippet: Snippet?) { snippetSheet = (snippet ?? Snippet(name: "", command: "")).withAsks }
+    func fill(_ snippet: Snippet, yes: String, then: @escaping @MainActor (Snippet) -> Void) { fillSheet = Filling(snippet: snippet, yes: yes, then: then) }
     func closeWindow() { close() }
     var isInFront: Bool { !isMinimized && NSApp.isActive }
     func notify(_ notice: Notice) { alerts.show(notice) }
@@ -173,6 +175,7 @@ typealias Layout = UmbraCore.Layout
         dropKey = HotKey(wanted) { [weak self] in self?.dropDown.toggle() }
         isDropKeyTaken = wanted != .off && dropKey == nil
     }
+    func showHealth() { pages.show(HealthPage.title, NSSize(width: 600, height: 560), HealthPage()) }
     func showRuns() { pages.show(RunsPage.title, NSSize(width: 900, height: 560), RunsPage()) }
     func askText(_ title: String, _ words: String, _ start: String, then: @escaping @MainActor (String) -> Void) { Ask.text(title, words, start, then: then) }
 

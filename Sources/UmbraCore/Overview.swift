@@ -131,6 +131,7 @@ extension Workspace {
 
     /// Shows it, from any window.
     public func go(to id: String) {
+        if id.hasPrefix(DeviceHealth.mark) { window?.comeForward(); showHealth(); return }
         if dropDown?.id == id { window?.showDropDown(true); return }
         focus(id)
         window?.comeForward()

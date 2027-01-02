@@ -40,7 +40,7 @@ import UmbraCore
     /// Where Settings is, or was last.
     var settingsPage = SettingsPage.appearance
     private let updateBar: UpdateStatus
-    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, claudePage: ClaudePage?, runsPage: RunsPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, setupPage: SetupPage?, dropDown: DropDown?
+    private var updatePage: UpdatePage?, newsPage: NewsPage?, feedbackPage: FeedbackPage?, webPage: WebAppsPage?, claudePage: ClaudePage?, runsPage: RunsPage?, healthPage: HealthPage?, overviewPage: OverviewPage?, historyPage: HistoryPage?, setupPage: SetupPage?, dropDown: DropDown?
 
     var theme: Theme { workspace.settings.theme(systemIsDark: umbra_is_dark() != 0) }
 
@@ -163,7 +163,10 @@ import UmbraCore
         let newTab = pressable(row(10, gtk_image_new_from_icon_name("list-add-symbolic"), label("New Tab")), "flat", "side-row") { act { $0.workspace.newTab() } }
         tips.append((newTab, "New tab", .newTab))
         gtk_widget_set_focus_on_click(newTab, 0)
-        let down = pads(column(0, tiles, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs, eclipsePlaces, eclipseSets), 6, 0)
+        let health = pressable(row(10, gtk_image_new_from_icon_name("power-profile-performance-symbolic"), label("Device Health")), "flat", "side-row") { act { $0.workspace.showHealth() } }
+        gtk_widget_set_margin_top(health, 4)
+        tips.append((health, "Disks, memory, updates and more", .health))
+        let down = pads(column(0, tiles, health, styled(pads(row(), 8, 10), "rule"), newTab, sideTabs, eclipsePlaces, eclipseSets), 6, 0)
         /// What you can do with the terminal you're in, then everything else.
         func eclipseFoot() -> Widget {
             let actions = pads(row(2), 8, 4)
@@ -318,7 +321,7 @@ import UmbraCore
         drawMiddle()
         placeSides()
         drawTabs()
-        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets) \(workspace.sets) \(workspace.webApps.savedNow)") { drawSidebar() }
+        when("sidebar", "\(theme.layout) \(workspace.isTailscaleOn) \(workspace.devices) \(workspace.hosts) \(workspace.snippets) \(workspace.sets) \(workspace.webApps.savedNow) \(workspace.troubles)") { drawSidebar() }
         for one in splitButtons { gtk_widget_set_visible(one, workspace.session == nil ? 0 : 1) }
         for one in sendButtons { gtk_widget_set_visible(one, workspace.sending.isEmpty ? 0 : 1) }
         for one in shareButtons { gtk_widget_set_visible(one, workspace.session?.canShare == true ? 1 : 0) }
@@ -333,6 +336,7 @@ import UmbraCore
         webPage?.draw()
         claudePage?.draw()
         runsPage?.draw()
+        healthPage?.draw()
         overviewPage?.draw()
         historyPage?.draw()
         setupPage?.draw()
@@ -605,6 +609,7 @@ import UmbraCore
             drawPlaces(eclipsePlaces, devices: false, sets: false)
             drawPlaces(eclipseSets, devices: false, hosts: false, web: false, snippets: false)
             for (index, device) in workspace.devices.enumerated() {
+                let trouble = workspace.trouble(device), lit = trouble != nil ? "warning" : device.isOnline ? "accent" : "muted"
                 func tile(_ child: Widget, _ size: String) -> Widget {
                     gtk_widget_set_valign(child, GTK_ALIGN_CENTER)
                     let one = gtk_button_new()!, held = UInt(bitPattern: one)
@@ -613,15 +618,15 @@ import UmbraCore
                     on(one, "clicked") { [unowned self] in openMenu(Widget(bitPattern: held)!, deviceMenu(device)) }
                     gtk_widget_set_focus_on_click(one, 0)
                     umbra_call(one, device.name)
-                    gtk_widget_set_tooltip_text(one, "\(device.name): \(device.isMe ? "this \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline")")
+                    gtk_widget_set_tooltip_text(one, "\(device.name): \(device.isMe ? "this \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline")" + (trouble.map { ". \($0)" } ?? ""))
                     onMenu(one) { [unowned self] in deviceMenu(device) }
                     return one
                 }
                 let name = label(device.name, device.isOnline ? "lit" : "muted", "tiny")
                 gtk_label_set_xalign(the(name), 0.5)
                 gtk_label_set_max_width_chars(the(name), 9)
-                gtk_grid_attach(the(tiles), tile(column(5, picture(Self.deviceIcon(device), 18, device.isOnline ? "accent" : "muted"), name), "wide"), gint(index % 3), gint(index / 3), 1, 1)
-                add(tile(picture(Self.deviceIcon(device), 16, device.isOnline ? "accent" : "muted"), "narrow"), to: railPlaces)
+                gtk_grid_attach(the(tiles), tile(column(5, picture(Self.deviceIcon(device), 18, lit), name), "wide"), gint(index % 3), gint(index / 3), 1, 1)
+                add(tile(picture(Self.deviceIcon(device), 16, lit), "narrow"), to: railPlaces)
             }
             if !workspace.isTailscaleOn { gtk_grid_attach(the(tiles), label("Turn on Tailscale to see your devices here.", "muted", "detail", wraps: true), 0, 0, 3, 1) }
         case .hop: break
@@ -639,6 +644,7 @@ import UmbraCore
             items.append(.item(device.takesSSH ? "Browse Files" : "Send Files…") { [unowned self] in browse(device) })
             if let machine = workspace.machine(device) { items.append(.item("Web Apps…") { [unowned self] in workspace.showWebApps(machine) }) }
         }
+        if device.isMe || workspace.machine(device) != nil { items.append(.item("Device Health…") { [unowned self] in workspace.showHealth() }) }
         return items + [.item("Copy Address") { [unowned self] in copyText(device.address, from: window) }]
     }
 
@@ -654,9 +660,9 @@ import UmbraCore
             add(head, to: sidebar)
         }
         func note(_ text: String) { add(pads(label(text, "muted", wraps: true), 10, 3), to: sidebar) }
-        func item(_ picture: String, _ title: String, _ detail: String, isLit: Bool = true, sides: [Door], _ run: @escaping @MainActor () -> Void, menu: @escaping @MainActor () -> [MenuItem]) {
+        func item(_ picture: String, _ title: String, _ detail: String, trouble: String? = nil, isLit: Bool = true, sides: [Door], _ run: @escaping @MainActor () -> Void, menu: @escaping @MainActor () -> [MenuItem]) {
             let image = styled(gtk_image_new_from_icon_name(picture)!, isLit ? "accent" : "muted")
-            let words = column(0, label(title, isLit ? "lit" : "muted"), label(detail, "muted", "detail"))
+            let words = column(0, label(title, isLit ? "lit" : "muted"), label(trouble ?? detail, trouble == nil ? "muted" : "warning", "detail"))
             gtk_widget_set_valign(words, GTK_ALIGN_CENTER)
             let open = grows(pressable(row(10, image, words), "flat", "side-open", run: run))
             gtk_widget_set_focus_on_click(open, 0)
@@ -674,7 +680,7 @@ import UmbraCore
             add(whole, to: sidebar)
         }
         if devices {
-            heading("Your devices")
+            heading("Your devices", adds: "Health") { [unowned self] in used(); workspace.showHealth() }
             if !workspace.isTailscaleOn { note("Turn on Tailscale to see your devices here.") }
             for device in workspace.devices {
                 let words = device.isMe ? "This \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline"
@@ -683,7 +689,7 @@ import UmbraCore
                 var sides: [Door] = device.isMe || device.takesSSH ? [("Terminal", "Open a terminal on it", opens)] : []
                 if !device.isMe { sides.append(device.takesSSH ? ("Files", "Browse its files", browses) : ("Send", "Send it files", browses)) }
                 if isRoomy, let machine = workspace.machine(device) { sides.append(webDoor(machine)) }
-                item(Self.deviceIcon(device), device.name, words, isLit: device.isOnline, sides: sides, { [unowned self] in go(device); used() }) { [unowned self] in deviceMenu(device) }
+                item(Self.deviceIcon(device), device.name, words, trouble: workspace.trouble(device), isLit: device.isOnline, sides: sides, { [unowned self] in go(device); used() }) { [unowned self] in deviceMenu(device) }
             }
         }
         if hosts { drawHosts() }
@@ -727,10 +733,11 @@ import UmbraCore
             let browse: @MainActor () -> Void = { [unowned self] in workspace.openFiles(.device(SSHTarget(host), name: host.name)); used() }
             var sides: [Door] = [("Terminal", "Open a terminal on it", { [unowned self] in workspace.open(host); used() }), ("Files", "Browse its files", browse)]
             if isRoomy { sides.append(webDoor(workspace.machine(host))) }
-            item("network-server-symbolic", host.name, SSHTarget(host).label, sides: sides, { [unowned self] in workspace.open(host); used() }) { [
+            item("network-server-symbolic", host.name, SSHTarget(host).label, trouble: workspace.trouble(host), sides: sides, { [unowned self] in workspace.open(host); used() }) { [
                 .item("Open Terminal") { [unowned self] in workspace.open(host) },
                 .item("Browse Files", browse),
                 .item("Web Apps…") { [unowned self] in workspace.showWebApps(workspace.machine(host)) },
+                .item("Device Health…") { [unowned self] in workspace.showHealth() },
                 .item("Edit…") { [unowned self] in edit(host: host) }, .line,
                 .item("Delete…") { [unowned self] in confirm("Delete “\(host.name)”?", "Only the saved entry goes. Nothing changes on that computer.", yes: "Delete") { [unowned self] in workspace.delete(host) } },
             ] }
@@ -964,6 +971,7 @@ import UmbraCore
         case .saveFile: guard editor != nil else { return false }; workspace.document?.save()
         case .webApps: workspace.showWebApps()
         case .runs: workspace.showRuns()
+        case .health: workspace.showHealth()
         case .newHost: edit(host: nil)
         case .saveTabs: workspace.saveSet()
         case .attachClaude: workspace.showClaude()
@@ -991,6 +999,7 @@ import UmbraCore
     }
     func edit(host: SavedHost?) { HostEditor.show(self, host) }
     func edit(snippet: Snippet?) { SnippetEditor.show(self, snippet) }
+    func fill(_ snippet: Snippet, yes: String, then: @escaping @MainActor (Snippet) -> Void) { FillDialog.show(self, snippet, yes, then) }
     private var openPages: [Page] { ([updatePage, newsPage, feedbackPage, webPage, claudePage, runsPage, overviewPage, historyPage, setupPage] as [Page?]).compactMap { $0 } }
     /// The window you're in, or a question could be hidden behind it.
     private var front: Widget { openPages.first { gtk_window_is_active(the($0.window)) != 0 }?.window ?? window }
@@ -1023,6 +1032,7 @@ import UmbraCore
         dropDown?.show()
     }
     var isDropDownInFront: Bool { dropDown?.isInFront == true }
+    func showHealth() { if healthPage == nil { healthPage = HealthPage(self) { [weak self] in self?.healthPage = nil } }; healthPage?.present() }
     func showRuns() { if runsPage == nil { runsPage = RunsPage(self) { [weak self] in self?.runsPage = nil } }; runsPage?.present() }
 
     func pickFile(saving name: String?, in folder: String, then: @escaping @MainActor (String) -> Void) {

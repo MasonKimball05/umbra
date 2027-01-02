@@ -106,7 +106,7 @@ import UmbraCore
 @MainActor final class RunsPage: Page {
     private unowned let owner: AppWindow
     private let snippet = column(8), devices = column(6), foot = column(0), ran = label("", "code", "muted"), cards = gtk_flow_box_new()!, hint = label("What each device prints shows here, side by side.", "muted")
-    private let shown: Widget
+    private let shown: Widget, command = label("", "code", wraps: true, selectable: true), warning = label("", "warning", wraps: true), snippetWords = column(8)
     private var drawn: [String: String] = [:], parts: [String: (state: Widget, text: Widget, copy: Widget)] = [:]
 
     init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
@@ -116,9 +116,13 @@ import UmbraCore
         gtk_flow_box_set_max_children_per_line(the(cards), 4)
         gtk_flow_box_set_column_spacing(the(cards), 10)
         gtk_flow_box_set_row_spacing(the(cards), 10)
+        gtk_label_set_lines(the(command), 5)
+        gtk_label_set_ellipsize(the(command), PANGO_ELLIPSIZE_END)
+        add(styled(command, "command"), to: snippetWords)
+        add(warning, to: snippetWords)
         shown = grows(column(10, ran, grows(scrolls(cards), down: true)), down: true)
         super.init("Run on Several Devices", owner, width: 900, height: 560, closed: closed)
-        let left = grows(column(12, label("Snippet", "title"), snippet, label("Devices", "title"), grows(scrolls(devices), down: true), label("It can't answer questions there, such as sudo asking for a password.", "muted", "detail", wraps: true), foot), across: false, down: true)
+        let left = grows(column(12, label("Snippet", "title"), snippet, snippetWords, label("Devices", "title"), grows(scrolls(devices), down: true), label("It can't answer questions there, such as sudo asking for a password.", "muted", "detail", wraps: true), foot), across: false, down: true)
         gtk_widget_set_size_request(left, 230, -1)
         gtk_label_set_xalign(the(hint), 0.5)
         add(grows(row(20, left, grows(hint, down: true), shown), down: true), to: body)
@@ -139,13 +143,22 @@ import UmbraCore
             let menu = styled(menuButton(runs.snippet?.name ?? "Choose a snippet", workspace.snippets.map { one in .choice(one.name, one.id == runs.snippet?.id) { runs.snippet = one } }), "picker")
             gtk_widget_set_sensitive(menu, runs.isRunning ? 0 : 1)
             add(menu, to: snippet)
-            if let one = runs.snippet {
-                let words = label(one.command, "code", wraps: true, selectable: true)
-                gtk_label_set_lines(the(words), 5)
-                gtk_label_set_ellipsize(the(words), PANGO_ELLIPSIZE_END)
-                add(styled(words, "command"), to: snippet)
+            for name in runs.snippet?.blanks ?? [] {
+                let entry = gtk_entry_new()!, held = UInt(bitPattern: entry)
+                set(entry, runs.values[name] ?? "")
+                gtk_widget_set_sensitive(entry, runs.isRunning ? 0 : 1)
+                umbra_call(entry, name)
+                on(entry, "changed") { runs.fill(name, text(of: Widget(bitPattern: held)!)) }
+                add(column(4, label(name, "muted"), entry), to: snippet)
             }
-            if let risk = runs.risk { add(label("⚠ \(risk)", "warning"), to: snippet) }
+        }
+        // By itself, so the blanks stay put as you type in them.
+        let warns = [runs.problem, runs.risk.map { "⚠ \($0)" }].compactMap { $0 }.joined(separator: "\n")
+        when("words", "\(runs.preview) \(warns)") {
+            gtk_label_set_text(the(command), runs.preview)
+            gtk_label_set_text(the(warning), warns)
+            gtk_widget_set_visible(warning, warns.isEmpty ? 0 : 1)
+            gtk_widget_set_visible(snippetWords, workspace.snippets.isEmpty || runs.snippet == nil ? 0 : 1)
         }
         when("devices", "\(machines)") {
             empty(devices)
@@ -157,11 +170,11 @@ import UmbraCore
                 add(check, to: devices)
             }
         }
-        when("foot", "\(runs.isRunning) \(chosen.map(\.id)) \(runs.snippet?.command ?? "")") {
+        when("foot", "\(runs.isRunning) \(chosen.map(\.id)) \(runs.isReady)") {
             empty(foot)
             if runs.isRunning { return add(button("Stop", "plain") { runs.stop() }, to: foot) }
             let run = button(chosen.count < 2 ? "Run" : "Run on \(chosen.count) Devices", "main") { runs.run(on: chosen) }
-            gtk_widget_set_sensitive(run, chosen.isEmpty || runs.snippet == nil ? 0 : 1)
+            gtk_widget_set_sensitive(run, chosen.isEmpty || !runs.isReady ? 0 : 1)
             add(run, to: foot)
         }
         gtk_widget_set_visible(hint, runs.results.isEmpty ? 1 : 0)
@@ -194,5 +207,61 @@ import UmbraCore
                 gtk_widget_set_visible(part.copy, one.isRunning || one.text.isEmpty ? 0 : 1)
             }
         }
+    }
+}
+
+@MainActor final class HealthPage: Page {
+    private unowned let owner: AppWindow
+    private let list = column(10), again: Widget
+    private var drawn = ""
+
+    init(_ owner: AppWindow, closed: @escaping @MainActor () -> Void) {
+        self.owner = owner
+        again = button("Check Again", "plain", "compact") { [unowned owner] in owner.workspace.checkHealth() }
+        super.init("Device Health", owner, width: 600, height: 560, closed: closed)
+        for part in [label(Workspace.healthWords, "muted", wraps: true), grows(scrolls(list), down: true), row(0, grows(row()), again)] { add(part, to: body) }
+        draw()
+    }
+
+    func draw() {
+        let workspace = owner.workspace, health = workspace.health, machines = workspace.healthMachines
+        gtk_widget_set_sensitive(again, health.isChecking ? 0 : 1)
+        // Not for the boxes you tick, so the one you're on keeps its place.
+        let now = machines.map { "\($0.id) \($0.name) \(health.words($0)) \(health.entries[$0.id]?.problem ?? "") \(health.entries[$0.id]?.report?.rows ?? [])" }.joined(separator: "\n")
+        guard now != drawn else { return }
+        drawn = now
+        empty(list)
+        for machine in machines { add(card(machine, workspace), to: list) }
+    }
+
+    private func card(_ machine: Machine, _ workspace: Workspace) -> Widget {
+        let health = workspace.health, entry = health.entries[machine.id], id = machine.id
+        let keep = gtk_check_button_new_with_label("Keep checking")!, held = UInt(bitPattern: keep)
+        gtk_check_button_set_active(the(keep), workspace.watches(id) ? 1 : 0)
+        on(keep, "toggled") { workspace.setWatches(gtk_check_button_get_active(the(Widget(bitPattern: held)!)) != 0, on: id) }
+        gtk_widget_set_tooltip_text(keep, "Ask every 30 minutes, and tell me when a disk is nearly full")
+        umbra_call(keep, "Keep checking \(machine.name)")
+        let all = column(8)
+        add(row(8, label(machine.name, "title"), grows(label(health.words(machine), "muted", "detail")), keep), to: all)
+        if let problem = entry?.problem { add(label(problem, "warning", wraps: true, selectable: true), to: all) }
+        if machine.isOnline {
+            for one in entry?.report?.rows ?? [] {
+                let name = label(one.name, "muted")
+                gtk_widget_set_size_request(name, 130, -1)
+                gtk_label_set_max_width_chars(the(name), 16)
+                gtk_label_set_ellipsize(the(name), PANGO_ELLIPSIZE_MIDDLE)
+                gtk_widget_set_tooltip_text(name, one.name)
+                var bar: Widget?
+                if let share = one.share {
+                    let meter = gtk_progress_bar_new()!
+                    gtk_progress_bar_set_fraction(the(meter), share)
+                    gtk_widget_set_size_request(meter, 110, -1)
+                    gtk_widget_set_valign(meter, GTK_ALIGN_CENTER)
+                    bar = one.isBad ? styled(meter, "full") : meter
+                }
+                add(row(10, name, bar, grows(label(one.words, one.isBad ? "warning" : "lit"))), to: all)
+            }
+        }
+        return styled(all, "command")
     }
 }

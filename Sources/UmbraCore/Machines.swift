@@ -33,7 +33,9 @@ public struct Machine: Identifiable, Hashable, Sendable {
         public var shown: String { !text.isEmpty ? text : isRunning ? "Nothing printed yet." : "It printed nothing." }
     }
 
-    public var snippet: Snippet? { didSet { if oldValue != snippet { changed() } } }
+    public var snippet: Snippet? { didSet { if oldValue != snippet { if oldValue?.id != snippet?.id { values = [:] }; changed() } } }
+    /// What you typed for its blanks. Only ever here, as it could be private.
+    public private(set) var values: [String: String] = [:]
     /// By machine. Kept while Umbra is open.
     public private(set) var chosen: Set<String> = []
     public private(set) var results: [Result] = []
@@ -48,10 +50,20 @@ public struct Machine: Identifiable, Hashable, Sendable {
     public var isRunning: Bool { results.contains(where: \.isRunning) }
     public func choose(_ machine: Machine, _ isOn: Bool) { if isOn { chosen.insert(machine.id) } else { chosen.remove(machine.id) }; changed() }
     /// Umbra's own warning about it.
-    public var risk: String? { snippet.flatMap { snippet in snippet.command.split(whereSeparator: \.isNewline).lazy.compactMap { Safety.risk(String($0)) }.first } }
+    public var risk: String? { Snippet.risk(preview) }
+    public func fill(_ name: String, _ value: String) { guard values[name] != value else { return }; values[name] = value; changed() }
+    func clear() { values = [:] }
+    /// The command as it will be.
+    public var preview: String { snippet?.preview(values) ?? "" }
+    public var isReady: Bool { (try? snippet?.filled(values)) != nil }
+    /// What's wrong, once every blank has something in it.
+    public var problem: String? {
+        guard let snippet, snippet.blanks.allSatisfy({ values[$0]?.isEmpty == false }) else { return nil }
+        do { _ = try snippet.filled(values); return nil } catch { return error.localizedDescription }
+    }
 
     public func run(on machines: [Machine]) {
-        guard !isRunning, let snippet, !machines.isEmpty else { return }
+        guard !isRunning, let snippet = try? snippet?.filled(values), !machines.isEmpty else { return }
         round += 1
         let this = round
         ran = snippet.command

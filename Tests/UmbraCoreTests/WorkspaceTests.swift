@@ -11,6 +11,9 @@ import Testing
     func showSettings(_ page: SettingsPage?) { shown.append("settings \(page?.rawValue ?? "")") }
     func edit(host: SavedHost?) {}
     func edit(snippet: Snippet?) {}
+    /// Answers for a snippet's blanks. None cancels.
+    var fills: [String: String]?
+    func fill(_ snippet: Snippet, yes: String, then: @escaping @MainActor (Snippet) -> Void) { asked.append("\(yes) \(snippet.blanks)"); if let fills, let ready = try? snippet.filled(fills) { then(ready) } }
     func tell(_ title: String, _ words: String) { told.append(title) }
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void) { asked.append(title); if says { then() } }
     func closeWindow() { closed = true }
@@ -31,6 +34,7 @@ import Testing
     func showSetup() { shown.append("setup") }
     func showClaude() { shown.append("claude") }
     func showWebApps() { shown.append("web apps") }
+    func showHealth() { shown.append("health") }
     func showRuns() { shown.append("runs") }
     var showsOverview = false, isDropDownInFront = false
     func showOverview() { showsOverview = true }

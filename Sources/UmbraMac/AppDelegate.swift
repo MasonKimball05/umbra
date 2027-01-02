@@ -108,6 +108,7 @@ import UmbraCore
             item(.files, #selector(browseFiles)),
             item(.saveFile, #selector(saveFile)), .separator(),
             item(.webApps, #selector(showWebApps)),
+            item(.health, #selector(showHealth)),
             item(.runs, #selector(showRuns)),
             item(.history, #selector(showHistory)), .separator(),
             item(.askHop, #selector(askHop)),
@@ -242,6 +243,7 @@ import UmbraCore
     @objc func browseFiles() { workspace.openFiles() }
     @objc func saveFile() { workspace.document?.save() }
     @objc func showWebApps() { workspace.showWebApps() }
+    @objc func showHealth() { workspace.showHealth() }
     @objc func showRuns() { workspace.showRuns() }
     @objc func askHop() { workspace.askHop() }
     @objc func showErrors() { workspace.showErrors() }

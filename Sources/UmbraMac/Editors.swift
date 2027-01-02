@@ -5,7 +5,9 @@ import UmbraCore
 private struct Sheet<Content: View>: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    let title: String, problem: String?, save: () -> Void
+    let title: String, problem: String?
+    var yes = "Save"
+    let save: () -> Void
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -17,7 +19,7 @@ private struct Sheet<Content: View>: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.quiet(theme).keyboardShortcut(.cancelAction)
-                Button("Save", action: save).main(theme).keyboardShortcut(.defaultAction)
+                Button(yes, action: save).main(theme).keyboardShortcut(.defaultAction)
             }
         }
         .font(.system(size: 13)).padding(20).frame(width: 460)
@@ -85,8 +87,47 @@ struct SnippetEditor: View {
                 TextEditor(text: $snippet.command).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(6).frame(height: 104)
                     .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.chrome.color)).overlay(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).strokeBorder(theme.border.color)).accessibilityLabel("Command")
             }
+            Text(verbatim: Snippet.blankHint).font(.system(size: 12)).foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
+            if !snippet.possibleBlanks.isEmpty { Toggle(snippet.asksWords, isOn: Binding { snippet.asks == true } set: { snippet.asks = $0 }) }
             Toggle("Press Return after typing it", isOn: $snippet.runs)
         }
+    }
+}
+
+struct Filling: Identifiable {
+    let id = UUID()
+    let snippet: Snippet, yes: String, then: @MainActor (Snippet) -> Void
+}
+
+/// Asks for a snippet's blanks.
+struct FillSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let filling: Filling
+    @State private var values: [String: String] = [:]
+    @State private var problem: String?
+
+    var body: some View {
+        let theme = model.theme, now = filling.snippet.preview(values)
+        Sheet(title: filling.snippet.name, problem: problem, yes: filling.yes, save: save) {
+            ForEach(filling.snippet.blanks, id: \.self) { name in Field(title: name, text: Binding { values[name] ?? "" } set: { values[name] = $0; problem = nil }) }
+            CommandBox(text: now)
+            if let risk = Snippet.risk(now) { Text("⚠ \(risk)").foregroundStyle(theme.warning.color) }
+        }
+    }
+
+    private func save() {
+        do { let ready = try filling.snippet.filled(values); dismiss(); filling.then(ready) } catch { problem = error.localizedDescription }
+    }
+}
+
+/// A command as it will be.
+struct CommandBox: View {
+    @EnvironmentObject var model: AppModel
+    let text: String
+    var body: some View {
+        Text(verbatim: text).font(.system(size: 11.5, design: .monospaced)).lineLimit(5).textSelection(.enabled).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: CGFloat(model.theme.layout.controlRadius)).fill(model.theme.chrome.color))
     }
 }
 
@@ -183,6 +224,10 @@ struct SettingsView: View {
             Picker("Long means more than", selection: settings.longCommand) { ForEach(Preferences.lengths, id: \.0) { Text($0.1).tag($0.0) } }
             Toggle("Tell me when Claude or another program needs me", isOn: settings.tellsWhenNeeded)
             Text("Alerts come only when you're looking elsewhere.").font(.caption).foregroundStyle(.secondary)
+        }
+        Section("Nearly full disks") {
+            Text("Umbra tells you about the devices you turn on Keep checking for.")
+            HStack { Spacer(); Button("Device Health…") { model.workspace.showHealth() } }
         }
     }
 

@@ -31,6 +31,10 @@ struct EclipseSide: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(workspace.devices) { DeviceTile(device: $0, showsName: true) }
                     }.padding(.horizontal, 4).padding(.top, 10)
+                    Button { workspace.showHealth() } label: {
+                        HStack(spacing: 10) { Image(systemName: "waveform.path.ecg").font(.system(size: 13)).frame(width: 20); Text("Device Health").font(.system(size: 13)); Spacer() }
+                            .foregroundStyle(theme.faint.color).padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
+                    }.buttonStyle(.plain).padding(.top, 4).help(model.tip("Disks, memory, updates and more", .health))
                     if !workspace.isTailscaleOn { Text("Turn on Tailscale to see your devices here.").font(.system(size: 12)).foregroundStyle(theme.faint.color).padding(.horizontal, 10) }
                     Rectangle().fill(theme.text.color.opacity(0.14)).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 10)
                     Button { workspace.newTab() } label: {
@@ -88,15 +92,15 @@ struct EclipseSide: View {
         let device: Device, showsName: Bool
         @State private var isHovered = false
         var body: some View {
-            let theme = model.theme
+            let theme = model.theme, trouble = model.workspace.trouble(device)
             Menu { DeviceMenu(device: device) } label: {
                 VStack(spacing: 5) {
-                    Image(systemName: PlacesList.icon(device)).font(.system(size: 17)).frame(height: 20).foregroundStyle(device.isOnline ? theme.accent.color : theme.faint.color)
+                    Image(systemName: PlacesList.icon(device)).font(.system(size: 17)).frame(height: 20).foregroundStyle((trouble != nil ? theme.warning : device.isOnline ? theme.accent : theme.faint).color)
                     if showsName { Text(device.name).font(.system(size: 10.5)).lineLimit(1).truncationMode(.tail).foregroundStyle(device.isOnline ? theme.text.color : theme.faint.color) }
                 }.padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: showsName ? 56 : 40)
                     .background(RoundedRectangle(cornerRadius: 13).fill(theme.text.color.opacity(isHovered ? 0.14 : 0.06))).contentShape(Rectangle()).accessibilityElement(children: .combine)
             }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).onHover { isHovered = $0 }
-                .help("\(device.name): \(device.isMe ? "this \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline")").accessibilityLabel(device.name + (device.isOnline ? "" : ", offline"))
+                .help("\(device.name): \(device.isMe ? "this \(device.kind)" : device.isOnline ? device.kind : "\(device.kind), offline")" + (trouble.map { ". \($0)" } ?? "")).accessibilityLabel(device.name + (device.isOnline ? "" : ", offline") + (trouble.map { ", \($0)" } ?? ""))
         }
     }
 }

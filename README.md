@@ -8,6 +8,7 @@ A terminal for the Mac and Ubuntu, to go with [Homebase](https://github.com/Maso
 - **Your devices** from Tailscale, plus hosts you save. Open a terminal or the files on any of them. Umbra uses the system's own `ssh`, so your keys and `~/.ssh/config` work as they are. It never reads your keys.
 - **Files** side by side on two devices: pick some, then copy them across. Open Files and choose whose files you want on each side. An iPhone can be sent files but not browsed. Double-click a text file to change it, on this computer or another.
 - **Snippets** for commands you use often, on one device or several at once, and a **command palette** that finds everything by name.
+- **Device health.** See how full each device's disks are, how busy it is, and whether updates or a restart are waiting.
 - **Web apps** that run on your other devices, opened in your own browser through SSH.
 - **Workspaces.** Save the tabs you have open under a name, then open them together again.
 - **Terminals that keep running** on your other devices when the connection drops or you quit Umbra, if you turn that on.
@@ -74,7 +75,14 @@ These use the system's `ssh`, and need a key: passwords only work in a terminal.
 
 Press **Save…** beside one to keep it under a name of yours. It's then with your devices, under **Web apps**, where one press connects and opens it in your browser.
 
+**Device health.** Press **Health** beside your devices, or **Device Health** in the Eclipse layout. Umbra asks this computer and each device that's on, over SSH. It only looks: it doesn't install or change anything, or use `sudo`. Turn on **Keep checking** for a device and Umbra asks it every 30 minutes while it's open, and tells you once when a disk is nearly full: under 10% and less than 25 GB free. If a device refuses the sign-in, Umbra stops asking until you press **Check Again**.
+
+- Updates are the ones the device already knows about. Umbra doesn't look for new ones. It can tell on Macs, Ubuntu and Debian.
+- On a Mac it shows the main disk, on Linux every real one. Windows devices aren't listed.
+
 **Editing files.** Umbra opens text files up to 2 MB. Saving keeps the file's owner, permissions and line endings. If something else changed the file meanwhile, Umbra asks before replacing it. Where it can, it writes a new copy first and then swaps it in, so a lost connection doesn't leave half a file. It can't save files that need `sudo`.
+
+**Snippets with blanks.** For a part that changes, put a name in braces, such as `docker logs {name}`. Umbra asks for it each time and shows the finished command before you run it. What you type goes in exactly as it is, so add quotes yourself if it needs them, and it isn't saved with the snippet. Braces that already mean something, such as `${HOME}`, `{a,b}` or `{{.Names}}`, are left alone. If a command needs its braces as they are, such as `awk '{print}'`, turn off **Ask me each time** in the snippet.
 
 **One snippet, several devices.** Choose **Run on Several Devices**, tick the devices and press Run. It runs without a terminal, so it can't answer a question such as `sudo` asking for a password. **Stop** ends it on this computer. On another device it closes the connection, and the command may go on there.
 

@@ -47,6 +47,8 @@ public struct Snippet: Codable, Hashable, Identifiable, Sendable {
     public var command: String
     /// Whether to press Return as well.
     public var runs = false
+    /// Whether to ask for its blanks. Not there in one saved before Umbra had blanks.
+    public var asks: Bool? = true
 
     public init(name: String, command: String, runs: Bool = false) {
         self.name = name
@@ -94,6 +96,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var longCommand = 10
     /// The devices and hosts whose terminals outlast the connection, by address.
     public var lasting: [String] = []
+    /// Those asked regularly how they're doing, by address. Empty for this one.
+    public internal(set) var watched: [String] = []
     /// The devices and hosts you've set up command marks on, by address.
     var setUp: [String] = []
     /// A version you didn't want.
@@ -135,6 +139,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         tellsWhenNeeded = value(.tellsWhenNeeded, tellsWhenNeeded)
         longCommand = min(3600, max(1, value(.longCommand, longCommand)))
         lasting = value(.lasting, lasting)
+        watched = value(.watched, watched)
         setUp = value(.setUp, setUp)
         skippedUpdate = value(.skippedUpdate, skippedUpdate)
         pagesInEclipse = value(.pagesInEclipse, pagesInEclipse)

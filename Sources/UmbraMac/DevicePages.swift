@@ -139,8 +139,9 @@ struct RunsPage: View {
                     ForEach(workspace.snippets) { Text($0.name).tag($0.id) }
                 }.labelsHidden().disabled(runs.isRunning)
                 if let snippet = runs.snippet {
-                    Text(verbatim: snippet.command).font(.system(size: 11.5, design: .monospaced)).lineLimit(5).textSelection(.enabled).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.chrome.color))
+                    ForEach(snippet.blanks, id: \.self) { name in Field(title: name, text: Binding { runs.values[name] ?? "" } set: { runs.fill(name, $0) }).disabled(runs.isRunning) }
+                    CommandBox(text: runs.preview)
+                    if let problem = runs.problem { Text(problem).foregroundStyle(theme.warning.color).fixedSize(horizontal: false, vertical: true) }
                 }
                 if let risk = runs.risk { Text("⚠ \(risk)").foregroundStyle(theme.warning.color) }
             }
@@ -156,7 +157,7 @@ struct RunsPage: View {
             }.frame(maxHeight: .infinity)
             Text("It can't answer questions there, such as sudo asking for a password.").font(.system(size: 11.5)).foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
             if runs.isRunning { Button("Stop") { runs.stop() }.quiet(theme) } else {
-                Button(chosen.count < 2 ? "Run" : "Run on \(chosen.count) Devices") { runs.run(on: chosen) }.main(theme).disabled(chosen.isEmpty || runs.snippet == nil)
+                Button(chosen.count < 2 ? "Run" : "Run on \(chosen.count) Devices") { runs.run(on: chosen) }.main(theme).disabled(chosen.isEmpty || !runs.isReady)
             }
         }
     }
@@ -190,5 +191,48 @@ struct RunsPage: View {
                 }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.background(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).fill(theme.chrome.color)).overlay(RoundedRectangle(cornerRadius: CGFloat(theme.layout.controlRadius)).strokeBorder(theme.border.color))
+    }
+}
+
+struct HealthPage: View {
+    static let title = "Device Health"
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let theme = model.theme, workspace = model.workspace, health = workspace.health
+        VStack(alignment: .leading, spacing: 14) {
+            Text(Workspace.healthWords).foregroundStyle(theme.muted.color).fixedSize(horizontal: false, vertical: true)
+            ScrollView { VStack(spacing: 10) { ForEach(workspace.healthMachines) { card($0, workspace, theme) } } }.frame(maxHeight: .infinity).scrollBounceBehavior(.basedOnSize)
+            HStack { Spacer(); Button("Check Again") { workspace.checkHealth() }.quiet(theme).disabled(health.isChecking) }
+        }
+    }
+
+    private func card(_ machine: Machine, _ workspace: Workspace, _ theme: Theme) -> some View {
+        let health = workspace.health, entry = health.entries[machine.id], radius = CGFloat(theme.layout.controlRadius)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Image(systemName: machine.icon(workspace)).frame(width: 20).foregroundStyle((machine.isOnline ? theme.accent : theme.faint).color).accessibilityHidden(true)
+                Text(verbatim: machine.name).fontWeight(.semibold).lineLimit(1)
+                Text(verbatim: health.words(machine)).font(.system(size: 11.5)).foregroundStyle(theme.muted.color).lineLimit(1)
+                if entry?.isChecking == true { ProgressView().controlSize(.small) }
+                Spacer(minLength: 8)
+                Toggle("Keep checking", isOn: Binding { workspace.watches(machine.id) } set: { workspace.setWatches($0, on: machine.id) }).fixedSize()
+                    .help("Ask every 30 minutes, and tell me when a disk is nearly full").accessibilityLabel("Keep checking \(machine.name)")
+            }.frame(minHeight: 22)
+            if let problem = entry?.problem { Text(verbatim: problem).foregroundStyle(theme.warning.color).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            if let report = entry?.report, machine.isOnline {
+                ForEach(Array(report.rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: 10) {
+                        Text(verbatim: row.name).foregroundStyle(theme.muted.color).lineLimit(1).truncationMode(.middle).frame(width: 130, alignment: .leading).help(row.name)
+                        if let share = row.share {
+                            Capsule().fill(theme.border.color).frame(width: 110, height: 5).overlay(alignment: .leading) { Capsule().fill((row.isBad ? theme.warning : theme.accent).color).frame(width: max(5, 110 * share)) }
+                                .accessibilityLabel("\(Int((share * 100).rounded()))% used")
+                        }
+                        Text(verbatim: row.words).foregroundStyle((row.isBad ? theme.warning : theme.text).color).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }.font(.system(size: 12.5))
+                }
+            }
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: radius).fill(theme.chrome.color)).overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(theme.border.color))
     }
 }

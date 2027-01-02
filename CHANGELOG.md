@@ -2,6 +2,14 @@
 
 Each release's list. Umbra shows it when it offers the update, up to eight lines.
 
+<!-- For the next release:
+- Device Health shows how each of your devices is doing: its disks, memory, processor and waiting updates, and whether it needs a restart.
+- Press Health beside your devices to open it. Umbra asks over SSH and only looks, so it changes nothing there.
+- Turn on Keep checking for a device, and Umbra asks it every 30 minutes and tells you once when a disk is nearly full.
+- Snippets can have blanks. Save docker logs {name}, and Umbra asks for the name each time and shows the finished command first.
+- Snippets you already have work as before. To use blanks in one with braces, edit it and turn on Ask me each time.
+-->
+
 ## 27.1.0.1
 
 - Attach Claude connects a Claude Code session you have open to a terminal. Umbra tells it how to use that terminal, and no other AI can read it.

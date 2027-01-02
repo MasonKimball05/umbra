@@ -97,6 +97,12 @@ public enum SSH {
         return start + quiet + options(target) + ["--", target.address, "exec sh -c 'exec \"${SHELL:-/bin/sh}\" -lc \"$1\"' sh " + quoted(command)]
     }
 
+    /// One of Umbra's own, in a plain shell, whichever you use there.
+    static func asking(_ target: SSHTarget, _ script: String) throws -> [String] {
+        try check(target)
+        return start + quiet + options(target) + ["--", target.address, "exec /bin/sh -c " + quoted(script)]
+    }
+
     /// Only a port: from one on this computer that only this computer can reach, to one there.
     /// Its own connection, so it's over when this ends.
     static func forward(_ target: SSHTarget, from local: Int, to host: String, _ port: Int) throws -> [String] {

@@ -82,7 +82,7 @@ import UmbraCore
         let workspace = owner.workspace, done: @MainActor () -> Void = { [unowned owner] in owner.hidePalette() }
         let now = switch page {
         case .home: "home \(workspace.canReopen)" + workspace.tabs.indices.map { "\(owner.look($0)) \(workspace.status(workspace.tabs[$0]))" }.joined() + "\(workspace.sets)"
-        case .places: "places \(workspace.devices) \(workspace.hosts) \(workspace.webApps.savedNow)"
+        case .places: "places \(workspace.devices) \(workspace.hosts) \(workspace.webApps.savedNow) \(workspace.troubles)"
         case .snippets: "snippets \(workspace.snippets)"
         }
         guard now != shown else { return }

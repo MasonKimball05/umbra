@@ -34,7 +34,7 @@ import UmbraCore
 
 @MainActor enum SnippetEditor {
     static func show(_ owner: AppWindow, _ old: Snippet?) {
-        let start = old ?? Snippet(name: "", command: "")
+        let start = (old ?? Snippet(name: "", command: "")).withAsks
         let (nameRow, name) = field("Name", start.name)
         let view = gtk_text_view_new()!, buffer = gtk_text_view_get_buffer(the(view))
         gtk_text_buffer_set_text(buffer, start.command, -1)
@@ -44,17 +44,57 @@ import UmbraCore
         gtk_widget_set_size_request(scroller, -1, 110)
         let runs = gtk_check_button_new_with_label("Press Return after typing it")!
         gtk_check_button_set_active(the(runs), start.runs ? 1 : 0)
-        owner.dialog("Snippet", [nameRow, column(6, label("Command", "muted"), scroller), runs], yes: "Save") {
+        let asks = gtk_check_button_new_with_label("")!
+        gtk_check_button_set_active(the(asks), start.asks == true ? 1 : 0)
+        func now() -> Snippet {
             var snippet = start, from = GtkTextIter(), to = GtkTextIter()
             gtk_text_buffer_get_bounds(buffer, &from, &to)
             let words = gtk_text_buffer_get_text(buffer, &from, &to, 0)
-            snippet.name = text(of: name)
             snippet.command = words.map { String(cString: $0) } ?? ""
             g_free(words)
+            return snippet
+        }
+        func showAsks() {
+            let snippet = now()
+            gtk_check_button_set_label(the(asks), snippet.asksWords)
+            gtk_widget_set_visible(asks, snippet.possibleBlanks.isEmpty ? 0 : 1)
+        }
+        showAsks()
+        on(buffer!, "changed") { showAsks() }
+        owner.dialog("Snippet", [nameRow, column(6, label("Command", "muted"), scroller), label(Snippet.blankHint, "muted", "detail", wraps: true), asks, runs], yes: "Save") {
+            var snippet = now()
+            snippet.name = text(of: name)
+            snippet.asks = gtk_check_button_get_active(the(asks)) != 0
             snippet.runs = gtk_check_button_get_active(the(runs)) != 0
             do { try owner.workspace.save(snippet); return nil } catch { return error.localizedDescription }
         }
         gtk_widget_grab_focus(name)
+    }
+}
+
+/// Asks for a snippet's blanks.
+@MainActor enum FillDialog {
+    static func show(_ owner: AppWindow, _ snippet: Snippet, _ yes: String, _ then: @escaping @MainActor (Snippet) -> Void) {
+        let fields = snippet.blanks.map { (name: $0, parts: field($0, "")) }
+        let command = label(snippet.command, "code", wraps: true), risk = label("", "warning", wraps: true)
+        func values() -> [String: String] { Dictionary(uniqueKeysWithValues: fields.map { ($0.name, text(of: $0.parts.1)) }) }
+        func show() {
+            let now = snippet.preview(values()), words = Snippet.risk(now)
+            gtk_label_set_text(the(command), now)
+            gtk_label_set_text(the(risk), words.map { "⚠ \($0)" } ?? "")
+            gtk_widget_set_visible(risk, words == nil ? 0 : 1)
+        }
+        show()
+        for one in fields { on(one.parts.1, "changed") { show() } }
+        owner.dialog(snippet.name, fields.map(\.parts.0) + [styled(command, "command"), risk], yes: yes) {
+            do {
+                let ready = try snippet.filled(values())
+                // Once this window has gone.
+                Main.run { then(ready) }
+                return nil
+            } catch { return error.localizedDescription }
+        }
+        if let first = fields.first { gtk_widget_grab_focus(first.parts.1) }
     }
 }
 
@@ -236,6 +276,8 @@ import UmbraCore
         add(choice("Long means more than", Preferences.lengths.map(\.1), Preferences.lengths.firstIndex { $0.0 == now.longCommand } ?? 1) { workspace.settings.longCommand = Preferences.lengths[$0].0 }, to: all)
         check("Tell me when Claude or another program needs me", now.tellsWhenNeeded) { workspace.settings.tellsWhenNeeded = $0 }
         add(label("Alerts come only when you're looking elsewhere.", "muted", "detail", wraps: true), to: all)
+        add(label("Nearly full disks", "title"), to: all)
+        add(row(8, grows(label("Umbra tells you about the devices you turn on Keep checking for.", "muted", wraps: true)), button("Device Health…", "plain", "compact") { workspace.showHealth() }), to: all)
         start(.apps)
         if workspace.apps.isEmpty { add(label("Umbra works with Hop, Eclipse and Perihelion. None of them is on this computer.", "muted", wraps: true), to: all) } else {
             if workspace.apps.contains(.eclipse) {

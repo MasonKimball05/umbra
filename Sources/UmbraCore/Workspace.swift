@@ -49,6 +49,8 @@ public indirect enum Split: Equatable, Sendable {
     func showSettings(_ page: SettingsPage?)
     func edit(host: SavedHost?)
     func edit(snippet: Snippet?)
+    /// Asks for its blanks, showing the command as it will be. `then` gets it filled in.
+    func fill(_ snippet: Snippet, yes: String, then: @escaping @MainActor (Snippet) -> Void)
     func tell(_ title: String, _ words: String)
     /// Calls `then` only for yes.
     func confirm(_ title: String, _ words: String, yes: String, then: @escaping @MainActor () -> Void)
@@ -79,6 +81,7 @@ public indirect enum Split: Equatable, Sendable {
     func showWebApps()
     func showClaude()
     func showRuns()
+    func showHealth()
     func showOverview()
     /// Whether that's open.
     var showsOverview: Bool { get }
@@ -116,6 +119,7 @@ public indirect enum Split: Equatable, Sendable {
     public private(set) lazy var updater = Updater(self)
     public private(set) lazy var webApps = WebApps { [weak self] in self?.publish(); self?.changed() } show: { [weak self] in self?.window?.open($0) }
     public private(set) lazy var runs = SnippetRuns { [weak self] in self?.changed() }
+    public private(set) lazy var health = DeviceHealth { [weak self] in self?.changed() } alert: { [weak self] in self?.window?.notify($0) } forget: { [weak self] in self?.window?.forget(notice: $0) }
     /// The Claude Code sessions you can attach to a terminal.
     public private(set) lazy var claudes = Claudes { [weak self] in self?.changed() }
     public private(set) lazy var shortcuts = ShortcutPicker(self)
@@ -281,6 +285,8 @@ public indirect enum Split: Equatable, Sendable {
             // How long each has been at it.
             if window?.showsOverview == true { readBranches(); changed() }
         }
+        // Once it's known which are on.
+        if ticks % 75 == 0, knowsDevices { keepUpHealth() }
         Main.after(0.4) { [weak self] in self?.tick() }
     }
 
@@ -387,7 +393,7 @@ public indirect enum Split: Equatable, Sendable {
     }
 
     public func showRuns(_ snippet: Snippet? = nil) {
-        if !runs.isRunning { runs.snippet = snippet ?? runs.snippet.flatMap { old in snippets.first { $0.id == old.id } } ?? snippets.first }
+        if !runs.isRunning { runs.clear(); runs.snippet = snippet ?? runs.snippet.flatMap { old in snippets.first { $0.id == old.id } } ?? snippets.first }
         window?.showRuns()
     }
 
@@ -830,7 +836,7 @@ public indirect enum Split: Equatable, Sendable {
 
     public func save(_ snippet: Snippet) throws {
         guard !snippet.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Problem("Type a command for the snippet.") }
-        var snippet = snippet
+        var snippet = snippet.withAsks
         // One called after its command is called after the new one.
         if let old = snippets.first(where: { $0.id == snippet.id }), old.name == snippet.name, old.name == String(old.command.prefix(40)) { snippet.name = "" }
         if snippet.name.trimmingCharacters(in: .whitespaces).isEmpty { snippet.name = String(snippet.command.prefix(40)) }
@@ -840,12 +846,6 @@ public indirect enum Split: Equatable, Sendable {
         changed()
     }
     public func delete(_ snippet: Snippet) { snippets.removeAll { $0.id == snippet.id }; keep(snippetStore, snippets); publish(); changed() }
-
-    /// Types it where you are. It's your own text, so a snippet of several lines is fine.
-    public func use(_ snippet: Snippet) {
-        let text = snippet.command.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r")
-        session?.send(Data((text + (snippet.runs ? "\r" : "")).utf8))
-    }
 
     // MARK: AI
 
@@ -918,6 +918,7 @@ public indirect enum Split: Equatable, Sendable {
             action("New Snippet") { [weak self] in self?.window?.edit(snippet: nil) },
             action("Save Tabs as Workspace", "To open them together again", .tabs) { [weak self] in self?.saveSet() },
             action("Web Apps on Your Devices", "Open one in your browser", .web) { [weak self] in self?.showWebApps() },
+            action("Device Health", "Disks, memory, updates and more", .host) { [weak self] in self?.showHealth() },
             action("Run a Snippet on Several Devices", "", .snippet) { [weak self] in self?.showRuns() },
             action("All Terminals", "What each is doing, and where", .tab) { [weak self] in self?.window?.showOverview() },
             action("Command History", settings.keepsHistory ? "Find a command and run it again" : "Off until you turn it on") { [weak self] in self?.window?.showHistory() },
